@@ -14,14 +14,14 @@ export function createStarterPrototypeHtml(title: string, initialPrompt: string)
   <title>${safeTitle}</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body class="bg-slate-50 text-slate-900 min-h-screen flex items-center justify-center p-6">
-  <div class="max-w-xl w-full bg-white border border-slate-200 rounded-2xl p-8 shadow-sm">
-    <div class="inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
+<body class="bg-slate-950 text-slate-100 min-h-screen flex items-center justify-center p-6">
+  <div class="max-w-xl w-full bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl">
+    <div class="inline-flex items-center gap-2 rounded-full bg-indigo-500/15 border border-indigo-500/30 px-3 py-1 text-xs font-semibold text-indigo-300">
       起步空白原型
     </div>
-    <h1 class="mt-4 text-2xl font-bold text-slate-900">${safeTitle}</h1>
-    <p class="mt-2 text-sm text-slate-600 leading-relaxed">${safePrompt}</p>
-    <div class="mt-6 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5 text-xs text-slate-500 space-y-2">
+    <h1 class="mt-4 text-2xl font-bold text-slate-100">${safeTitle}</h1>
+    <p class="mt-2 text-sm text-slate-400 leading-relaxed">${safePrompt}</p>
+    <div class="mt-6 rounded-xl border border-dashed border-slate-700 bg-slate-950/70 p-5 text-xs text-slate-400 space-y-2">
       <p>1. 若已配置模型 API Key，可在右侧面板直接点击「生成 / 更新原型」生成完整多页可交互界面。</p>
       <p>2. 也可开启顶部「标注模式」，直接点击任意界面元素添加 PRD 批注。</p>
     </div>

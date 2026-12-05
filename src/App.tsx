@@ -398,19 +398,19 @@ export default function App() {
   const appliedAnnotations = activeProject?.annotations.filter((a) => a.status === 'applied') ?? [];
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-100 text-slate-900">
+    <div className="flex h-screen overflow-hidden bg-slate-950 text-slate-100">
       {/* 左栏：项目管理与模型配置 */}
-      <aside className="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-white">
-        <div className="border-b border-slate-200 px-4 py-4">
-          <div className="flex items-center gap-2 text-indigo-600">
+      <aside className="flex w-64 shrink-0 flex-col border-r border-slate-800 bg-slate-900">
+        <div className="border-b border-slate-800 px-4 py-4">
+          <div className="flex items-center gap-2 text-indigo-400">
             <Layers className="h-5 w-5" />
-            <span className="text-sm font-bold tracking-tight text-slate-900">PRD Studio</span>
+            <span className="text-sm font-bold tracking-tight text-slate-100">PRD Studio</span>
           </div>
           <p className="mt-0.5 text-[11px] text-slate-400">可视化 PRD 原型与标注工作台</p>
           <button
             type="button"
             onClick={() => setShowNewProject(true)}
-            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700"
+            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500"
           >
             <Plus className="h-4 w-4" />
             新建 PRD 项目
@@ -418,7 +418,7 @@ export default function App() {
         </div>
 
         <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
-          <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
             本地项目 ({summaries.length})
           </div>
           {summaries.map((item) => {
@@ -427,7 +427,9 @@ export default function App() {
               <div
                 key={item.id}
                 className={`group flex items-start justify-between gap-2 rounded-xl px-3 py-2.5 transition ${
-                  isActive ? 'bg-indigo-50 text-indigo-900' : 'hover:bg-slate-100 text-slate-700'
+                  isActive
+                    ? 'bg-indigo-500/15 text-indigo-200 ring-1 ring-indigo-500/30'
+                    : 'text-slate-300 hover:bg-slate-800/70'
                 }`}
               >
                 <button
@@ -439,7 +441,7 @@ export default function App() {
                   <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
                     <span>v{item.currentVersion}</span>
                     {item.openAnnotationCount > 0 && (
-                      <span className="rounded-full bg-rose-100 px-1.5 py-0.2 font-medium text-rose-700">
+                      <span className="rounded-full bg-rose-500/15 px-1.5 py-0.2 font-medium text-rose-300">
                         {item.openAnnotationCount} 待改
                       </span>
                     )}
@@ -449,7 +451,7 @@ export default function App() {
                   type="button"
                   title="删除项目"
                   onClick={() => handleDeleteProject(item.id, item.name)}
-                  className="rounded p-1 text-slate-300 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
+                  className="rounded p-1 text-slate-500 opacity-0 transition hover:bg-rose-500/15 hover:text-rose-400 group-hover:opacity-100"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -458,37 +460,39 @@ export default function App() {
           })}
         </div>
 
-        <div className="border-t border-slate-200 p-3">
+        <div className="border-t border-slate-800 p-3">
           <button
             type="button"
             onClick={() => setShowSettings(true)}
-            className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-left transition hover:bg-slate-100"
+            className="flex w-full items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2.5 text-left transition hover:bg-slate-800/80"
           >
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-                <Cpu className="h-3.5 w-3.5 text-indigo-600" />
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                <Cpu className="h-3.5 w-3.5 text-indigo-400" />
                 模型 API 设置
               </div>
-              <div className="mt-0.5 truncate font-mono text-[11px] text-slate-500">
+              <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
                 {llmReady ? llmConfig.model : '未配置密钥（点击设置）'}
               </div>
             </div>
-            <Settings className="h-4 w-4 shrink-0 text-slate-400" />
+            <Settings className="h-4 w-4 shrink-0 text-slate-500" />
           </button>
         </div>
       </aside>
 
       {/* 中栏：交互画布 / PRD 编辑器 / 导出给 Agent */}
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="flex min-w-0 flex-1 flex-col bg-slate-950">
         {/* 顶部工具栏 */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-2.5">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-5 py-2.5">
           <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5">
+            <div className="inline-flex rounded-xl border border-slate-800 bg-slate-950 p-0.5">
               <button
                 type="button"
                 onClick={() => setMainTab('prototype')}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  mainTab === 'prototype' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  mainTab === 'prototype'
+                    ? 'bg-slate-800 text-slate-100 shadow-xs'
+                    : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <MousePointerClick className="h-3.5 w-3.5" />
@@ -498,7 +502,9 @@ export default function App() {
                 type="button"
                 onClick={() => setMainTab('prd')}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  mainTab === 'prd' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  mainTab === 'prd'
+                    ? 'bg-slate-800 text-slate-100 shadow-xs'
+                    : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <FileText className="h-3.5 w-3.5" />
@@ -508,7 +514,9 @@ export default function App() {
                 type="button"
                 onClick={() => setMainTab('export')}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  mainTab === 'export' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  mainTab === 'export'
+                    ? 'bg-slate-800 text-slate-100 shadow-xs'
+                    : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
                 <Send className="h-3.5 w-3.5" />
@@ -517,18 +525,18 @@ export default function App() {
             </div>
 
             {activeProject && (
-              <div className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600 sm:inline-flex">
-                <History className="h-3.5 w-3.5 text-slate-400" />
+              <div className="hidden items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 text-xs text-slate-300 sm:inline-flex">
+                <History className="h-3.5 w-3.5 text-slate-500" />
                 <select
                   value={previewVersion ?? activeProject.currentVersion}
                   onChange={(e) => {
                     const v = Number(e.target.value);
                     setPreviewVersion(v === activeProject.currentVersion ? null : v);
                   }}
-                  className="bg-transparent text-xs font-medium text-slate-700 outline-none"
+                  className="bg-transparent text-xs font-medium text-slate-200 outline-none"
                 >
                   {[...activeProject.versions].reverse().map((snap) => (
-                    <option key={snap.version} value={snap.version}>
+                    <option key={snap.version} value={snap.version} className="bg-slate-900 text-slate-100">
                       v{snap.version} {snap.version === activeProject.currentVersion ? '(当前)' : '(历史)'}
                     </option>
                   ))}
@@ -545,15 +553,15 @@ export default function App() {
                 onClick={() => setAnnotateMode((prev) => !prev)}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
                   annotateMode
-                    ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    ? 'border-indigo-500 bg-indigo-600 text-white shadow-xs'
+                    : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
                 }`}
               >
                 <MousePointerClick className="h-3.5 w-3.5" />
                 {annotateMode ? '标注模式中（点击元素打标）' : '开启标注模式'}
               </button>
 
-              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+              <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-0.5">
                 {(
                   [
                     { id: 'desktop', icon: Monitor, label: '桌面' },
@@ -569,7 +577,7 @@ export default function App() {
                       title={vp.label}
                       onClick={() => setViewport(vp.id)}
                       className={`rounded-md p-1.5 transition ${
-                        viewport === vp.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                        viewport === vp.id ? 'bg-slate-800 text-slate-100 shadow-xs' : 'text-slate-500 hover:text-slate-300'
                       }`}
                     >
                       <Icon className="h-3.5 w-3.5" />
@@ -586,10 +594,10 @@ export default function App() {
           <div
             className={`flex items-center justify-between border-b px-5 py-2 text-xs font-medium ${
               banner.type === 'error'
-                ? 'border-rose-200 bg-rose-50 text-rose-800'
+                ? 'border-rose-500/30 bg-rose-500/10 text-rose-200'
                 : banner.type === 'success'
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border-indigo-200 bg-indigo-50 text-indigo-800'
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                  : 'border-indigo-500/30 bg-indigo-500/10 text-indigo-200'
             }`}
           >
             <span>{banner.text}</span>
@@ -601,20 +609,20 @@ export default function App() {
 
         {/* 历史版本预览提示 */}
         {previewVersion !== null && activeProject && (
-          <div className="flex items-center justify-between border-b border-amber-200 bg-amber-50 px-5 py-2 text-xs text-amber-900">
+          <div className="flex items-center justify-between border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200">
             <span>正在预览历史快照 v{previewVersion}（历史视图下不可直接标注）。</span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => handleRestoreVersion(previewVersion)}
-                className="rounded-md bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700"
+                className="rounded-md bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-500"
               >
                 恢复此版本
               </button>
               <button
                 type="button"
                 onClick={() => setPreviewVersion(null)}
-                className="rounded-md border border-amber-300 bg-white px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-100"
+                className="rounded-md border border-amber-500/40 bg-slate-900 px-2.5 py-1 font-medium text-amber-200 hover:bg-slate-800"
               >
                 返回当前版本
               </button>
@@ -625,19 +633,19 @@ export default function App() {
         {/* 主视图内容区 */}
         <div className="min-h-0 flex-1 overflow-auto">
           {loadingProject || !activeProject ? (
-            <div className="flex h-full items-center justify-center text-sm text-slate-400">
+            <div className="flex h-full items-center justify-center text-sm text-slate-500">
               {loadingProject ? '正在加载工作区...' : '请先在左侧新建一个 PRD 项目'}
             </div>
           ) : mainTab === 'prototype' ? (
             <div className="flex h-full flex-col items-center p-4">
               {annotateMode && (
-                <div className="mb-2.5 flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-4 py-1 text-xs font-medium text-indigo-800">
-                  <span className="h-2 w-2 rounded-full bg-indigo-600 animate-pulse" />
+                <div className="mb-2.5 flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-4 py-1 text-xs font-medium text-indigo-200">
+                  <span className="h-2 w-2 rounded-full bg-indigo-400 animate-pulse" />
                   标注模式已激活：移动鼠标悬停并点击任意组件即可打标；切回关闭可继续真实试用页面交互
                 </div>
               )}
               <div
-                className={`${VIEWPORT_WIDTH[viewport]} flex-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all`}
+                className={`${VIEWPORT_WIDTH[viewport]} flex-1 overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 shadow-2xl shadow-black/40 transition-all`}
               >
                 <iframe
                   ref={iframeRef}
@@ -653,14 +661,14 @@ export default function App() {
             <div className="mx-auto flex h-full max-w-4xl flex-col p-6">
               <div className="mb-3 flex items-center justify-between">
                 <div>
-                  <h2 className="text-sm font-bold text-slate-900">{activeProject.name} — PRD 文档</h2>
-                  <p className="text-xs text-slate-500">支持直接编辑并保存；每次 AI 重绘也会同步更新文档内容。</p>
+                  <h2 className="text-sm font-bold text-slate-100">{activeProject.name} — PRD 文档</h2>
+                  <p className="text-xs text-slate-400">支持直接编辑并保存；每次 AI 重绘也会同步更新文档内容。</p>
                 </div>
                 <button
                   type="button"
                   disabled={!prdDirty || savingPrd}
                   onClick={handleSavePrd}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
                 >
                   <Save className="h-3.5 w-3.5" />
                   {savingPrd ? '保存中...' : prdDirty ? '保存 PRD 修改' : '已保存'}
@@ -672,7 +680,7 @@ export default function App() {
                   setPrdDraft(e.target.value);
                   setPrdDirty(true);
                 }}
-                className="min-h-0 flex-1 resize-none rounded-2xl border border-slate-200 bg-white p-5 font-mono text-xs leading-relaxed text-slate-800 shadow-xs outline-none focus:border-indigo-500"
+                className="min-h-0 flex-1 resize-none rounded-2xl border border-slate-800 bg-slate-900 p-5 font-mono text-xs leading-relaxed text-slate-100 shadow-xs outline-none focus:border-indigo-500"
               />
             </div>
           ) : (
@@ -682,24 +690,24 @@ export default function App() {
       </main>
 
       {/* 右栏：AI 生成控制 + 画布标注清单 */}
-      <aside className="flex w-88 shrink-0 flex-col border-l border-slate-200 bg-white">
-        <div className="border-b border-slate-200 p-4">
+      <aside className="flex w-88 shrink-0 flex-col border-l border-slate-800 bg-slate-900">
+        <div className="border-b border-slate-800 p-4">
           <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-              <Sparkles className="h-4 w-4 text-indigo-600" />
+            <span className="flex items-center gap-1.5 text-xs font-bold text-slate-100">
+              <Sparkles className="h-4 w-4 text-indigo-400" />
               一句话生成 / 补充指令
             </span>
             {activeProject && (
-              <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-500">
+              <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300">
                 v{activeProject.currentVersion}
               </span>
             )}
           </div>
 
-          <div className="mt-2.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+          <div className="mt-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1 text-[11px] font-semibold text-slate-700">
-                <Palette className="h-3.5 w-3.5 text-indigo-600" />
+              <span className="flex items-center gap-1 text-[11px] font-semibold text-slate-300">
+                <Palette className="h-3.5 w-3.5 text-indigo-400" />
                 UI 视觉风格
               </span>
               <div className="flex items-center gap-1">
@@ -707,7 +715,7 @@ export default function App() {
                   (hex) => (
                     <span
                       key={hex}
-                      className="h-2.5 w-2.5 rounded-full border border-slate-300"
+                      className="h-2.5 w-2.5 rounded-full border border-slate-600"
                       style={{ backgroundColor: hex }}
                     />
                   )
@@ -717,10 +725,10 @@ export default function App() {
             <select
               value={uiStylePresetId}
               onChange={(e) => setUiStylePresetId(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-indigo-500"
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-100 outline-none focus:border-indigo-500"
             >
               {UI_STYLE_PRESETS.map((preset) => (
-                <option key={preset.id} value={preset.id}>
+                <option key={preset.id} value={preset.id} className="bg-slate-900 text-slate-100">
                   {preset.name}（{preset.tagline}）
                 </option>
               ))}
@@ -730,7 +738,7 @@ export default function App() {
               value={uiStyleCustom}
               onChange={(e) => setUiStyleCustom(e.target.value)}
               placeholder="可选：补充配色/字体/参考风格，切换后点下方生成即可换肤"
-              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] outline-none focus:border-indigo-500"
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
             />
           </div>
 
@@ -743,7 +751,7 @@ export default function App() {
                 ? `补充修改意见（当前初始需求：${activeProject.initialPrompt.slice(0, 42)}...）`
                 : '输入你想生成或调整的功能描述...'
             }
-            className="mt-2.5 w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs leading-relaxed outline-none focus:border-indigo-500 focus:bg-white"
+            className="mt-2.5 w-full rounded-xl border border-slate-800 bg-slate-950 p-2.5 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
           />
 
           <button
@@ -756,7 +764,7 @@ export default function App() {
                 activeProject.versions.length <= 1 && openAnnotations.length === 0 ? 'generate' : 'regenerate'
               )
             }
-            className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
+            className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-900 transition hover:bg-white disabled:opacity-50"
           >
             {generating ? (
               <>
@@ -774,8 +782,8 @@ export default function App() {
 
         {/* 画布标注列表 */}
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
-            <span className="text-xs font-bold text-slate-800">
+          <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+            <span className="text-xs font-bold text-slate-200">
               画布标注清单 ({openAnnotations.length} 待处理)
             </span>
             <span className="text-[11px] text-slate-400">已应用 {appliedAnnotations.length}</span>
@@ -783,7 +791,7 @@ export default function App() {
 
           <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
             {!activeProject || activeProject.annotations.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center text-xs text-slate-400">
+              <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/50 p-5 text-center text-xs text-slate-500">
                 点击顶部「开启标注模式」，再点击原型里的任意按钮或区域，即可在此留下修改批注。
               </div>
             ) : (
@@ -800,10 +808,10 @@ export default function App() {
                     }}
                     className={`cursor-pointer rounded-xl border p-3 transition ${
                       isSelected
-                        ? 'border-indigo-500 bg-indigo-50/40 ring-1 ring-indigo-500'
+                        ? 'border-indigo-500 bg-indigo-500/10 ring-1 ring-indigo-500'
                         : isApplied
-                          ? 'border-slate-200 bg-slate-50/60 opacity-75'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
+                          ? 'border-slate-800/70 bg-slate-950/30 opacity-70'
+                          : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -815,11 +823,11 @@ export default function App() {
                         >
                           #{ann.index}
                         </span>
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
                           {INTENT_LABEL[ann.intent]}
                         </span>
                         {isApplied && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-700">
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-400">
                             <CheckCircle2 className="h-3 w-3" />
                             v{ann.appliedInVersion || activeProject.currentVersion} 已应用
                           </span>
@@ -831,7 +839,7 @@ export default function App() {
                           type="button"
                           title={isApplied ? '重新标为待处理' : '标为已应用'}
                           onClick={() => handleToggleAnnotationStatus(ann.id)}
-                          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-emerald-600"
+                          className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-emerald-400"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
                         </button>
@@ -839,29 +847,29 @@ export default function App() {
                           type="button"
                           title="删除标注"
                           onClick={() => handleDeleteAnnotation(ann.id)}
-                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                          className="rounded p-1 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </div>
 
-                    <div className="mt-1.5 truncate font-mono text-[10px] text-slate-400">
+                    <div className="mt-1.5 truncate font-mono text-[10px] text-slate-500">
                       {ann.elementText || ann.selector}
                     </div>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-800">{ann.comment}</p>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-200">{ann.comment}</p>
                   </div>
                 );
               })
             )}
           </div>
 
-          <div className="border-t border-slate-200 bg-slate-50 p-4">
+          <div className="border-t border-slate-800 bg-slate-950/60 p-4">
             <button
               type="button"
               disabled={!activeProject || generating || openAnnotations.length === 0}
               onClick={() => activeProject && handleRunGenerate(activeProject.id, 'regenerate')}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
             >
               {generating ? (
                 <>

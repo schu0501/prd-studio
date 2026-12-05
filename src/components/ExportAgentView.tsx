@@ -43,11 +43,11 @@ export function ExportAgentView({ project }: ExportAgentViewProps) {
 
   return (
     <div className="mx-auto max-w-4xl space-y-5 p-6">
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+      <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="text-base font-bold text-slate-900">本地落盘文件（已自动实时同步）</h2>
-            <p className="mt-1 text-xs text-slate-500">
+            <h2 className="text-base font-bold text-slate-100">本地落盘文件（已自动实时同步）</h2>
+            <p className="mt-1 text-xs text-slate-400">
               你在工作台里的每次生成、保存 PRD 或标注落钉，都会自动写入以下本地路径，研发 Agent 可直接读取。
             </p>
           </div>
@@ -55,7 +55,7 @@ export function ExportAgentView({ project }: ExportAgentViewProps) {
             <button
               type="button"
               onClick={() => downloadFile('PRD.md', project.prdMarkdown, 'text/markdown;charset=utf-8')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
             >
               <Download className="h-3.5 w-3.5" />
               下载 PRD.md
@@ -63,7 +63,7 @@ export function ExportAgentView({ project }: ExportAgentViewProps) {
             <button
               type="button"
               onClick={() => downloadFile('prototype.html', project.prototypeHtml, 'text/html;charset=utf-8')}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
             >
               <Download className="h-3.5 w-3.5" />
               下载 prototype.html
@@ -80,21 +80,21 @@ export function ExportAgentView({ project }: ExportAgentViewProps) {
           ].map((item) => (
             <div
               key={item.key}
-              className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5"
+              className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950 px-3.5 py-2.5"
             >
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500">
-                  <FolderOpen className="h-3.5 w-3.5 text-indigo-600" />
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
+                  <FolderOpen className="h-3.5 w-3.5 text-indigo-400" />
                   {item.label}
                 </div>
-                <div className="mt-0.5 truncate font-mono text-xs text-slate-800">{item.value}</div>
+                <div className="mt-0.5 truncate font-mono text-xs text-slate-200">{item.value}</div>
               </div>
               <button
                 type="button"
                 onClick={() => handleCopy(item.key, item.value)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-700"
               >
-                {copiedKey === item.key ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                {copiedKey === item.key ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
                 {copiedKey === item.key ? '已复制' : '复制路径'}
               </button>
             </div>
@@ -102,22 +102,22 @@ export function ExportAgentView({ project }: ExportAgentViewProps) {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-6">
+      <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 p-6">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm font-bold text-indigo-950">
-            <Terminal className="h-4 w-4 text-indigo-600" />
+          <div className="flex items-center gap-2 text-sm font-bold text-indigo-200">
+            <Terminal className="h-4 w-4 text-indigo-400" />
             一键复制给研发 Agent 的指令（可直接发给 Antigravity / Cursor / Claude Code）
           </div>
           <button
             type="button"
             onClick={() => handleCopy('agentPrompt', agentPrompt)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
           >
             {copiedKey === 'agentPrompt' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
             {copiedKey === 'agentPrompt' ? '已复制指令' : '复制研发指令'}
           </button>
         </div>
-        <pre className="mt-3 overflow-x-auto whitespace-pre-wrap rounded-xl border border-indigo-100 bg-white p-4 font-mono text-xs leading-relaxed text-slate-800">
+        <pre className="mt-3 overflow-x-auto whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-200">
           {agentPrompt}
         </pre>
       </div>

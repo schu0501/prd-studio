@@ -108,17 +108,17 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px]">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 text-slate-100 shadow-2xl">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-base font-bold text-slate-900">模型 API 设置</h2>
-            <p className="mt-0.5 text-xs text-slate-500">密钥仅保存在当前浏览器本地，由本地工作台服务端直接转发请求，不经过第三方平台。</p>
+            <h2 className="text-base font-bold text-slate-100">模型 API 设置</h2>
+            <p className="mt-0.5 text-xs text-slate-400">密钥仅保存在当前浏览器本地，由本地工作台服务端直接转发请求，不经过第三方平台。</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-200"
           >
             <X className="h-4 w-4" />
           </button>
@@ -126,14 +126,14 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700">选择模型服务商</label>
+            <label className="block text-xs font-semibold text-slate-300">选择模型服务商</label>
             <select
               value={config.presetId}
               onChange={(e) => handleSelectPreset(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500"
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none focus:border-indigo-500"
             >
               {LLM_PRESETS.map((preset) => (
-                <option key={preset.id} value={preset.id}>
+                <option key={preset.id} value={preset.id} className="bg-slate-900 text-slate-100">
                   {preset.label}
                 </option>
               ))}
@@ -142,18 +142,18 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">API Base URL</label>
+            <label className="block text-xs font-semibold text-slate-300">API Base URL</label>
             <input
               type="text"
               value={config.baseUrl}
               onChange={(e) => setConfig((prev) => ({ ...prev, baseUrl: e.target.value }))}
               placeholder="https://..."
-              className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-500"
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">
+            <label className="block text-xs font-semibold text-slate-300">
               API Key {selectedPreset.requiresKey ? '*' : '（本地模型可留空）'}
             </label>
             <input
@@ -161,18 +161,18 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
               value={config.apiKey}
               onChange={(e) => setConfig((prev) => ({ ...prev, apiKey: e.target.value }))}
               placeholder={selectedPreset.requiresKey ? '输入你的 API Key...' : '留空即可'}
-              className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-500"
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
             />
           </div>
 
           <div>
             <div className="flex items-center justify-between">
-              <label className="block text-xs font-semibold text-slate-700">模型名称（Model）*</label>
+              <label className="block text-xs font-semibold text-slate-300">模型名称（Model）*</label>
               <button
                 type="button"
                 onClick={handleFetchModels}
                 disabled={loadingModels}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-indigo-600 hover:bg-indigo-50 disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-indigo-400 hover:bg-indigo-500/15 disabled:opacity-50"
               >
                 <RefreshCw className={`h-3 w-3 ${loadingModels ? 'animate-spin' : ''}`} />
                 {loadingModels ? '拉取中...' : '拉取可用模型'}
@@ -190,14 +190,16 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
                   setConfig((prev) => ({ ...prev, model: val }));
                 }
               }}
-              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 outline-none focus:border-indigo-500"
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 outline-none focus:border-indigo-500"
             >
               {modelOptions.map((modelName) => (
-                <option key={modelName} value={modelName}>
+                <option key={modelName} value={modelName} className="bg-slate-900 text-slate-100">
                   {modelName}
                 </option>
               ))}
-              <option value={CUSTOM_MODEL_OPTION}>✏️ 手动输入其他模型名...</option>
+              <option value={CUSTOM_MODEL_OPTION} className="bg-slate-900 text-slate-100">
+                ✏️ 手动输入其他模型名...
+              </option>
             </select>
 
             {(customMode || !modelOptions.includes(config.model)) && (
@@ -206,12 +208,12 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
                 value={config.model}
                 onChange={(e) => setConfig((prev) => ({ ...prev, model: e.target.value }))}
                 placeholder="输入任意自定义模型名，例如：gemini-2.5-pro"
-                className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-500"
+                className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
               />
             )}
 
             {fetchMsg && (
-              <p className={`mt-1 text-[11px] ${fetchMsg.ok ? 'text-emerald-600' : 'text-rose-600'}`}>
+              <p className={`mt-1 text-[11px] ${fetchMsg.ok ? 'text-emerald-400' : 'text-rose-400'}`}>
                 {fetchMsg.text}
               </p>
             )}
@@ -221,14 +223,14 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
             <div
               className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs ${
                 testResult.ok
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border-rose-200 bg-rose-50 text-rose-800'
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                  : 'border-rose-500/30 bg-rose-500/10 text-rose-200'
               }`}
             >
               {testResult.ok ? (
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
               ) : (
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
               )}
               <span>{testResult.message}</span>
             </div>
@@ -239,7 +241,7 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
               type="button"
               onClick={handleTest}
               disabled={testing}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-60"
             >
               {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlugZap className="h-3.5 w-3.5" />}
               测试连接
@@ -249,13 +251,13 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                className="rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800"
               >
                 取消
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
               >
                 保存设置
               </button>
