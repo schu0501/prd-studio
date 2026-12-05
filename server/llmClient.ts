@@ -23,6 +23,7 @@ export interface GenerateWithLlmResult {
   prototypeHtml: string;
   modules?: ModuleSpec[];
   appliedMode: GenerateMode;
+  patchWarning?: string;
 }
 
 const SYSTEM_PROMPT = `你是一位资深的跨端产品架构师与全端交互设计师（覆盖 Web、移动端 App、微信小程序及 Windows/macOS 桌面端）。
@@ -240,7 +241,7 @@ export function parseLlmOutput(
 export function applySearchReplacePatches(
   source: string,
   patchText: string
-): { result: string; appliedCount: number; totalBlocks: number } {
+): { result: string; appliedCount: number; totalBlocks: number; failedBlocks: number } {
   let current = source.replace(/\r\n/g, '\n');
   const normalizedPatch = patchText.replace(/\r\n/g, '\n');
   const blockRegex = /<<<<<<< SEARCH\s*\n([\s\S]*?)\n=======\s*\n([\s\S]*?)\n>>>>>>> REPLACE/g;
@@ -257,7 +258,7 @@ export function applySearchReplacePatches(
     if (!search) continue;
 
     if (current.includes(search)) {
-      current = current.replace(search, replace);
+      current = current.replace(search, () => replace);
       appliedCount += 1;
       continue;
     }
@@ -291,7 +292,12 @@ export function applySearchReplacePatches(
     }
   }
 
-  return { result: current, appliedCount, totalBlocks };
+  return {
+    result: current,
+    appliedCount,
+    totalBlocks,
+    failedBlocks: Math.max(0, totalBlocks - appliedCount),
+  };
 }
 
 async function callModelRaw(
@@ -437,7 +443,7 @@ export async function generateWithLlm(input: GenerateWithLlmInput): Promise<Gene
 
   if (input.mode === 'patch') {
     const patchPrompt = buildPatchUserPrompt(input);
-    const rawPatchText = await callModelRaw(input.llmConfig, PATCH_SYSTEM_PROMPT, patchPrompt, 8192);
+    const rawPatchText = await callModelRaw(input.llmConfig, PATCH_SYSTEM_PROMPT, patchPrompt, 16384);
     const summary = extractTag(rawPatchText, 'SUMMARY') || '已完成局部原型与 PRD 更新。';
     const htmlPatchRaw = extractTag(rawPatchText, 'HTML_PATCH') || rawPatchText;
     const prdPatchRaw = extractTag(rawPatchText, 'PRD_PATCH') || '';
@@ -445,15 +451,25 @@ export async function generateWithLlm(input: GenerateWithLlmInput): Promise<Gene
 
     const htmlPatched = applySearchReplacePatches(input.currentPrototypeHtml, htmlPatchRaw);
     if (htmlPatched.appliedCount > 0) {
-      const prdPatched = prdPatchRaw.trim()
-        ? applySearchReplacePatches(input.currentPrdMarkdown, prdPatchRaw).result
-        : input.currentPrdMarkdown;
+      const prdPatchedResult = prdPatchRaw.trim()
+        ? applySearchReplacePatches(input.currentPrdMarkdown, prdPatchRaw)
+        : { result: input.currentPrdMarkdown, appliedCount: 0, totalBlocks: 0, failedBlocks: 0 };
+
+      const warnings: string[] = [];
+      if (htmlPatched.failedBlocks > 0) {
+        warnings.push(`HTML 有 ${htmlPatched.failedBlocks}/${htmlPatched.totalBlocks} 处补丁未精确命中`);
+      }
+      if (prdPatchedResult.failedBlocks > 0) {
+        warnings.push(`PRD 有 ${prdPatchedResult.failedBlocks}/${prdPatchedResult.totalBlocks} 处补丁未精确命中`);
+      }
+
       return {
         summary,
-        prdMarkdown: prdPatched,
+        prdMarkdown: prdPatchedResult.result,
         prototypeHtml: htmlPatched.result,
         modules: updatedModules,
         appliedMode: 'patch',
+        patchWarning: warnings.length > 0 ? `${warnings.join('，')}，建议核对结果或再次局部重绘` : undefined,
       };
     }
 

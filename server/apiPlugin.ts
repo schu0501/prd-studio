@@ -7,6 +7,7 @@ import { DEFAULT_TARGET_PLATFORM_ID, formatPlatformSpec } from '../src/utils/pla
 import { DEFAULT_UI_STYLE_PRESET_ID, formatUiStyleSpec } from '../src/utils/uiStylePresets';
 import { auditMissingModulesWithLlm, fetchAvailableModels, generateWithLlm, testLlmConnection } from './llmClient';
 import { createSampleProject, createStarterPrdMarkdown, createStarterPrototypeHtml } from './sampleProject';
+import { buildFullPrdMarkdown } from '../src/utils/prdExport';
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const PROJECT_ID_RE = /^[a-z0-9][a-z0-9-_]{0,63}$/;
@@ -37,35 +38,6 @@ function slugifyProjectName(name: string): string {
   return ascii ? `${ascii}-${stamp}` : `prd-${stamp}`;
 }
 
-function buildDiskPrdMarkdown(project: PrdProject): string {
-  const sections: string[] = [project.prdMarkdown.trimEnd()];
-
-  const modules = project.modules ?? [];
-  if (modules.length > 0) {
-    const categoryLabel: Record<string, string> = {
-      main: '常驻主模块',
-      tab: '切换子页（Tab）',
-      overlay: '弹窗与抽屉',
-    };
-    const moduleBlocks = modules.map(
-      (m) =>
-        `### ${m.id} · ${m.name}（${categoryLabel[m.category] || m.category}）\n- **区域选择器**：\`${m.selector}\`\n- **职责与入口**：${m.summary || '待补充'}\n- **交互与校验**：${m.interactions || '待补充'}\n- **权限与四态**：${m.permissionsAndStates || '待补充'}\n- **数据与接口**：${m.dataAndApis || '待补充'}`
-    );
-    sections.push(`## 分模块详细说明（PRD Studio 自动同步）\n\n${moduleBlocks.join('\n\n')}`);
-  }
-
-  const openAnnotations = project.annotations.filter((a) => a.status === 'open');
-  if (openAnnotations.length > 0) {
-    const lines = openAnnotations.map(
-      (a) =>
-        `- **#${a.index} [${a.priority === 'must' ? '必须' : '建议'} / ${a.intent}]** 目标 \`${a.selector}\`（${a.elementText || a.tagName}）：${a.comment}`
-    );
-    sections.push(`## 附录：当前画布待处理标注（PRD Studio 自动同步）\n\n${lines.join('\n')}`);
-  }
-
-  return `${sections.join('\n\n---\n\n')}\n`;
-}
-
 async function persistProject(project: PrdProject): Promise<PrdProject> {
   const dir = resolveProjectDir(project.id);
   await fs.mkdir(dir, { recursive: true });
@@ -73,7 +45,7 @@ async function persistProject(project: PrdProject): Promise<PrdProject> {
   const { workspacePath: _ignored, ...cleanProject } = project;
   await Promise.all([
     fs.writeFile(path.join(dir, 'project.json'), JSON.stringify(cleanProject, null, 2), 'utf8'),
-    fs.writeFile(path.join(dir, 'PRD.md'), buildDiskPrdMarkdown(cleanProject), 'utf8'),
+    fs.writeFile(path.join(dir, 'PRD.md'), buildFullPrdMarkdown(cleanProject), 'utf8'),
     fs.writeFile(path.join(dir, 'prototype.html'), cleanProject.prototypeHtml, 'utf8'),
     fs.writeFile(path.join(dir, 'annotations.json'), JSON.stringify(cleanProject.annotations, null, 2), 'utf8'),
     fs.writeFile(path.join(dir, 'modules.json'), JSON.stringify(cleanProject.modules ?? [], null, 2), 'utf8'),
@@ -418,6 +390,7 @@ export function prdStudioApiPlugin(): Plugin {
               project: saved,
               summary: generated.summary,
               appliedMode: generated.appliedMode,
+              patchWarning: generated.patchWarning,
             });
             return;
           }

@@ -286,7 +286,12 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
       bar.id = 'prd-studio-preview-bar';
       bar.setAttribute('data-prd-studio-ui', 'true');
       bar.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483645;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:999px;padding:6px 14px;font-size:12px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(0,0,0,0.45);';
-      bar.innerHTML = '<span>正在预览隐藏模块：<b>' + inferModuleLabel(target) + '</b></span>';
+      var labelSpan = document.createElement('span');
+      labelSpan.appendChild(document.createTextNode('正在预览隐藏模块：'));
+      var boldName = document.createElement('b');
+      boldName.textContent = inferModuleLabel(target);
+      labelSpan.appendChild(boldName);
+      bar.appendChild(labelSpan);
       var closeBtn = document.createElement('button');
       closeBtn.type = 'button';
       closeBtn.textContent = '关闭恢复';

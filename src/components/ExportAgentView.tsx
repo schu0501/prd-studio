@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, Copy, Download, FolderOpen, Terminal } from 'lucide-react';
 import type { PrdProject } from '../types';
 import { getPlatformPreset } from '../utils/platformPresets';
+import { buildFullPrdMarkdown, buildStandaloneExportHtml } from '../utils/prdExport';
 
 interface ExportAgentViewProps {
   project: PrdProject;
@@ -46,6 +47,20 @@ export function ExportAgentView({ project }: ExportAgentViewProps) {
     window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
   };
 
+  const handleDownloadHtml = async () => {
+    let twSource: string | undefined;
+    try {
+      const res = await fetch('/vendor/tailwind-browser.js');
+      if (res.ok) {
+        twSource = await res.text();
+      }
+    } catch {
+      // 忽略网络异常，回退保留原有样式注入
+    }
+    const standaloneHtml = buildStandaloneExportHtml(project.prototypeHtml, twSource);
+    downloadFile('prototype.html', standaloneHtml, 'text/html;charset=utf-8');
+  };
+
   return (
     <div className="mx-auto max-w-4xl space-y-5 p-6">
       <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xs">
@@ -59,7 +74,7 @@ export function ExportAgentView({ project }: ExportAgentViewProps) {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => downloadFile('PRD.md', project.prdMarkdown, 'text/markdown;charset=utf-8')}
+              onClick={() => downloadFile('PRD.md', buildFullPrdMarkdown(project), 'text/markdown;charset=utf-8')}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
             >
               <Download className="h-3.5 w-3.5" />
@@ -67,7 +82,7 @@ export function ExportAgentView({ project }: ExportAgentViewProps) {
             </button>
             <button
               type="button"
-              onClick={() => downloadFile('prototype.html', project.prototypeHtml, 'text/html;charset=utf-8')}
+              onClick={handleDownloadHtml}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
             >
               <Download className="h-3.5 w-3.5" />

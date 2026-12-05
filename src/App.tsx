@@ -109,10 +109,28 @@ export default function App() {
   const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const pendingPreviewSelectorRef = useRef<string | null>(null);
   const llmReady = isLlmReady(llmConfig);
 
   const showToast = useCallback((type: 'info' | 'success' | 'error', text: string) => {
     setBanner({ type, text });
+  }, []);
+
+  const syncSummaryInList = useCallback((project: PrdProject) => {
+    const nextSummary: PrdProjectSummary = {
+      id: project.id,
+      name: project.name,
+      initialPrompt: project.initialPrompt,
+      currentVersion: project.currentVersion,
+      updatedAt: project.updatedAt,
+      openAnnotationCount: project.annotations.filter((a) => a.status === 'open').length,
+      totalAnnotationCount: project.annotations.length,
+      workspacePath: project.workspacePath || `workspace/${project.id}`,
+    };
+    setSummaries((prev) => {
+      const filtered = prev.filter((item) => item.id !== project.id);
+      return [nextSummary, ...filtered].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    });
   }, []);
 
   const fetchProjectList = useCallback(async (selectId?: string) => {
@@ -204,6 +222,11 @@ export default function App() {
       if (msg.type === 'IFRAME_READY') {
         syncIframeState();
         iframeRef.current?.contentWindow?.postMessage({ type: 'SCAN_MODULES' }, '*');
+        const pendingSel = pendingPreviewSelectorRef.current;
+        if (pendingSel) {
+          pendingPreviewSelectorRef.current = null;
+          iframeRef.current?.contentWindow?.postMessage({ type: 'PREVIEW_MODULE', selector: pendingSel }, '*');
+        }
       } else if (msg.type === 'ELEMENT_PICKED' && msg.payload) {
         setPickedElement(msg.payload as PickedElementPayload);
       } else if (msg.type === 'PIN_CLICKED' && msg.payload) {
@@ -229,11 +252,16 @@ export default function App() {
       throw new Error(data.error || '保存项目失败');
     }
     setActiveProject(data.project);
-    await fetchProjectList(data.project.id);
+    syncSummaryInList(data.project);
     return data.project;
   };
 
   const handleSelectProject = async (id: string) => {
+    if (prdDirty && activeProject?.id !== id) {
+      if (!window.confirm('当前 PRD 文档有未保存的修改，切换项目将丢弃未保存内容，确定继续吗？')) {
+        return;
+      }
+    }
     setLoadingProject(true);
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(id)}`);
@@ -301,6 +329,7 @@ export default function App() {
         project?: PrdProject;
         summary?: string;
         appliedMode?: 'generate' | 'regenerate' | 'patch';
+        patchWarning?: string;
         error?: string;
       };
       if (!res.ok || !data.project) {
@@ -312,9 +341,13 @@ export default function App() {
       setPreviewVersion(null);
       setExtraPrompt('');
       setAnnotateMode(false);
-      await fetchProjectList(data.project.id);
+      syncSummaryInList(data.project);
       const modeTag = data.appliedMode === 'patch' ? '已局部重绘' : '已整页生成';
-      showToast('success', `${modeTag} v${data.project.currentVersion}：${data.summary || '更新成功'}`);
+      const warningSuffix = data.patchWarning ? `（注意：${data.patchWarning}）` : '';
+      showToast(
+        data.patchWarning ? 'info' : 'success',
+        `${modeTag} v${data.project.currentVersion}：${data.summary || '更新成功'}${warningSuffix}`
+      );
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'AI 生成失败');
     } finally {
@@ -408,19 +441,27 @@ export default function App() {
 
   const handleToggleAnnotationStatus = async (annId: string) => {
     if (!activeProject) return;
-    const nextAnnotations = activeProject.annotations.map((a) =>
-      a.id === annId
-        ? { ...a, status: a.status === 'open' ? ('applied' as const) : ('open' as const) }
-        : a
-    );
-    await persistProjectPatch({ ...activeProject, annotations: nextAnnotations });
+    try {
+      const nextAnnotations = activeProject.annotations.map((a) =>
+        a.id === annId
+          ? { ...a, status: a.status === 'open' ? ('applied' as const) : ('open' as const) }
+          : a
+      );
+      await persistProjectPatch({ ...activeProject, annotations: nextAnnotations });
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : '更新标注状态失败');
+    }
   };
 
   const handleDeleteAnnotation = async (annId: string) => {
     if (!activeProject) return;
-    const nextAnnotations = activeProject.annotations.filter((a) => a.id !== annId);
-    await persistProjectPatch({ ...activeProject, annotations: nextAnnotations });
-    if (selectedAnnotationId === annId) setSelectedAnnotationId(null);
+    try {
+      const nextAnnotations = activeProject.annotations.filter((a) => a.id !== annId);
+      await persistProjectPatch({ ...activeProject, annotations: nextAnnotations });
+      if (selectedAnnotationId === annId) setSelectedAnnotationId(null);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : '删除标注失败');
+    }
   };
 
   const handleSavePrd = async () => {
@@ -444,28 +485,42 @@ export default function App() {
     if (!activeProject) return;
     const snap = activeProject.versions.find((v) => v.version === version);
     if (!snap) return;
-    await persistProjectPatch({
-      ...activeProject,
-      prdMarkdown: snap.prdMarkdown,
-      prototypeHtml: snap.prototypeHtml,
-    });
-    setPrdDraft(snap.prdMarkdown);
-    setPrdDirty(false);
-    setPreviewVersion(null);
-    showToast('info', `已恢复 v${version} 的内容到当前工作版本`);
+    try {
+      await persistProjectPatch({
+        ...activeProject,
+        prdMarkdown: snap.prdMarkdown,
+        prototypeHtml: snap.prototypeHtml,
+        modules: snap.modules ?? activeProject.modules,
+      });
+      setPrdDraft(snap.prdMarkdown);
+      setPrdDirty(false);
+      setPreviewVersion(null);
+      window.setTimeout(() => {
+        iframeRef.current?.contentWindow?.postMessage({ type: 'SCAN_MODULES' }, '*');
+      }, 80);
+      showToast('info', `已恢复 v${version} 的原型、PRD 与模块说明到当前工作版本`);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : '恢复历史版本失败');
+    }
   };
 
   const handleUpdateModules = async (nextModules: ModuleSpec[]) => {
     if (!activeProject) return;
-    await persistProjectPatch({ ...activeProject, modules: nextModules });
-    showToast('success', '模块 PRD 说明已同步保存至 modules.json 与 PRD.md');
+    try {
+      await persistProjectPatch({ ...activeProject, modules: nextModules });
+      showToast('success', '模块 PRD 说明已同步保存至 modules.json 与 PRD.md');
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : '保存模块说明失败');
+    }
   };
 
   const handlePreviewModule = (selector: string) => {
+    if (mainTab === 'prototype' && iframeRef.current?.contentWindow) {
+      iframeRef.current.contentWindow.postMessage({ type: 'PREVIEW_MODULE', selector }, '*');
+      return;
+    }
+    pendingPreviewSelectorRef.current = selector;
     setMainTab('prototype');
-    window.setTimeout(() => {
-      iframeRef.current?.contentWindow?.postMessage({ type: 'PREVIEW_MODULE', selector }, '*');
-    }, 60);
   };
 
   const handleAuditMissingModules = async (missing: DetectedDomModule[]) => {
