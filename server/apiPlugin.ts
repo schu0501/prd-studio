@@ -176,10 +176,31 @@ async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
   return JSON.parse(raw) as T;
 }
 
+let cachedTailwindBrowserJs: string | null = null;
+
 export function prdStudioApiPlugin(): Plugin {
   return {
     name: 'prd-studio-local-api',
     configureServer(server) {
+      server.middlewares.use('/vendor/tailwind-browser.js', async (_req, res, next) => {
+        try {
+          if (!cachedTailwindBrowserJs) {
+            const twPath = path.resolve(
+              process.cwd(),
+              'node_modules/@tailwindcss/browser/dist/index.global.js'
+            );
+            cachedTailwindBrowserJs = await fs.readFile(twPath, 'utf8');
+          }
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+          res.end(cachedTailwindBrowserJs);
+        } catch (err) {
+          next(err);
+        }
+      });
+
       server.middlewares.use('/api', async (req, res, next) => {
         const method = req.method || 'GET';
         const urlPath = (req.url || '/').split('?')[0];

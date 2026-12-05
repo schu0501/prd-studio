@@ -397,17 +397,47 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
 })();
 <\/script>`;
 
+const CDN_TAILWIND_RE =
+  /<script[^>]*src=["']https?:\/\/(?:cdn\.tailwindcss\.com|unpkg\.com\/@tailwindcss\/browser[^"']*|cdn\.jsdelivr\.net\/npm\/@tailwindcss\/browser[^"']*)["'][^>]*>\s*<\/script>/gi;
+
+function ensureLocalTailwindAndBaseCss(html: string): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'http://127.0.0.1:5178';
+  const localTwScript = `<script src="${origin}/vendor/tailwind-browser.js"></script>`;
+  const baseGuardStyle = `<style data-prd-studio-ui="true">.hidden{display:none!important;}</style>`;
+
+  let result = html;
+  if (CDN_TAILWIND_RE.test(result)) {
+    CDN_TAILWIND_RE.lastIndex = 0;
+    result = result.replace(CDN_TAILWIND_RE, localTwScript);
+  } else if (/<\/head>/i.test(result)) {
+    result = result.replace(/<\/head>/i, `${localTwScript}\n</head>`);
+  } else {
+    result = `${localTwScript}\n${result}`;
+  }
+
+  if (/<\/head>/i.test(result)) {
+    result = result.replace(/<\/head>/i, `${baseGuardStyle}\n</head>`);
+  } else {
+    result = `${baseGuardStyle}\n${result}`;
+  }
+  return result;
+}
+
 export function injectAnnotationBridge(rawHtml: string): string {
   if (!rawHtml.trim()) {
-    return `<!doctype html><html><body></body>${BRIDGE_SCRIPT}</html>`;
+    return ensureLocalTailwindAndBaseCss(`<!doctype html><html><head></head><body></body>${BRIDGE_SCRIPT}</html>`);
   }
-  if (/<\/body>/i.test(rawHtml)) {
-    return rawHtml.replace(/<\/body>/i, `${BRIDGE_SCRIPT}</body>`);
+  const withLocalTw = ensureLocalTailwindAndBaseCss(rawHtml);
+  if (/<\/body>/i.test(withLocalTw)) {
+    return withLocalTw.replace(/<\/body>/i, `${BRIDGE_SCRIPT}</body>`);
   }
-  if (/<\/html>/i.test(rawHtml)) {
-    return rawHtml.replace(/<\/html>/i, `${BRIDGE_SCRIPT}</html>`);
+  if (/<\/html>/i.test(withLocalTw)) {
+    return withLocalTw.replace(/<\/html>/i, `${BRIDGE_SCRIPT}</html>`);
   }
-  return `${rawHtml}${BRIDGE_SCRIPT}`;
+  return `${withLocalTw}${BRIDGE_SCRIPT}`;
 }
 
 export function serializePinsForIframe(annotations: AnnotationItem[]) {
