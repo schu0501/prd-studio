@@ -18,6 +18,7 @@ export interface AnnotationItem {
   selector: string;
   tagName: string;
   elementText: string;
+  htmlSnippet?: string;
   xPct: number;
   yPct: number;
   comment: string;

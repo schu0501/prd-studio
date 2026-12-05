@@ -4,6 +4,7 @@ export interface PickedElementPayload {
   selector: string;
   tagName: string;
   elementText: string;
+  htmlSnippet?: string;
   xPct: number;
   yPct: number;
 }
@@ -72,6 +73,11 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
     if (!el) return '';
     var txt = (el.innerText || el.getAttribute('placeholder') || el.getAttribute('aria-label') || el.tagName || '').replace(/\\s+/g, ' ').trim();
     return txt.slice(0, 60);
+  }
+
+  function getHtmlSnippet(el) {
+    if (!el || !el.outerHTML) return '';
+    return el.outerHTML.replace(/\\s+/g, ' ').trim().slice(0, 220);
   }
 
   function updateHover(el) {
@@ -181,6 +187,7 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
         selector: buildSelector(target),
         tagName: (target.tagName || 'div').toLowerCase(),
         elementText: getElementSummary(target),
+        htmlSnippet: getHtmlSnippet(target),
         xPct: Math.max(1, Math.min(99, xPct)),
         yPct: Math.max(1, Math.min(99, yPct))
       }

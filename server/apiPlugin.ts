@@ -233,8 +233,9 @@ export function prdStudioApiPlugin(): Plugin {
           if (method === 'POST' && urlPath === '/llm/generate') {
             const body = await readJsonBody<{
               projectId?: string;
-              mode?: 'generate' | 'regenerate';
+              mode?: 'generate' | 'regenerate' | 'patch';
               extraInstruction?: string;
+              targetAnnotationIds?: string[];
               uiStylePresetId?: string;
               uiStyleCustom?: string;
               llmConfig?: LlmConfig;
@@ -246,8 +247,16 @@ export function prdStudioApiPlugin(): Plugin {
             }
 
             const project = await readProjectFromDisk(body.projectId);
-            const openAnnotations = project.annotations.filter((a) => a.status === 'open');
-            const mode = body.mode || (openAnnotations.length > 0 ? 'regenerate' : 'generate');
+            const allOpenAnnotations = project.annotations.filter((a) => a.status === 'open');
+            const targetIdSet =
+              Array.isArray(body.targetAnnotationIds) && body.targetAnnotationIds.length > 0
+                ? new Set(body.targetAnnotationIds)
+                : null;
+            const targetAnnotations = targetIdSet
+              ? allOpenAnnotations.filter((a) => targetIdSet.has(a.id))
+              : allOpenAnnotations;
+
+            const mode = body.mode || (targetAnnotations.length > 0 ? 'patch' : 'generate');
             const nextStylePresetId = body.uiStylePresetId ?? project.uiStylePresetId ?? DEFAULT_UI_STYLE_PRESET_ID;
             const nextStyleCustom = body.uiStyleCustom ?? project.uiStyleCustom ?? '';
             const uiStyleSpec = formatUiStyleSpec(nextStylePresetId, nextStyleCustom);
@@ -260,12 +269,20 @@ export function prdStudioApiPlugin(): Plugin {
               extraInstruction: body.extraInstruction,
               currentPrdMarkdown: project.prdMarkdown,
               currentPrototypeHtml: project.prototypeHtml,
-              openAnnotations,
+              openAnnotations: targetAnnotations,
               llmConfig: body.llmConfig,
             });
 
             const nextVersion = project.currentVersion + 1;
             const now = new Date().toISOString();
+            const appliedIdSet = new Set(targetAnnotations.map((a) => a.id));
+
+            const defaultPromptUsed =
+              mode === 'generate'
+                ? project.initialPrompt
+                : targetAnnotations.length === 1
+                  ? `${generated.appliedMode === 'patch' ? '局部重绘' : '重绘'}（标注 #${targetAnnotations[0].index}）`
+                  : `依据 ${targetAnnotations.length} 条标注${generated.appliedMode === 'patch' ? '局部重绘' : '整页重绘'}`;
 
             const updatedProject: PrdProject = {
               ...project,
@@ -276,7 +293,7 @@ export function prdStudioApiPlugin(): Plugin {
               prdMarkdown: generated.prdMarkdown,
               prototypeHtml: generated.prototypeHtml,
               annotations: project.annotations.map((a) =>
-                a.status === 'open' && mode === 'regenerate'
+                appliedIdSet.has(a.id) && (mode === 'patch' || mode === 'regenerate')
                   ? { ...a, status: 'applied', appliedInVersion: nextVersion }
                   : a
               ),
@@ -286,9 +303,7 @@ export function prdStudioApiPlugin(): Plugin {
                   version: nextVersion,
                   createdAt: now,
                   summary: generated.summary,
-                  promptUsed:
-                    body.extraInstruction?.trim() ||
-                    (mode === 'regenerate' ? `依据 ${openAnnotations.length} 条画布标注重新生成` : project.initialPrompt),
+                  promptUsed: body.extraInstruction?.trim() || defaultPromptUsed,
                   prdMarkdown: generated.prdMarkdown,
                   prototypeHtml: generated.prototypeHtml,
                 },
@@ -296,7 +311,11 @@ export function prdStudioApiPlugin(): Plugin {
             };
 
             const saved = await persistProject(updatedProject);
-            sendJson(res, 200, { project: saved, summary: generated.summary });
+            sendJson(res, 200, {
+              project: saved,
+              summary: generated.summary,
+              appliedMode: generated.appliedMode,
+            });
             return;
           }
 

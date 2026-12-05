@@ -1,7 +1,9 @@
 import type { AnnotationItem, LlmConfig } from '../src/types';
 
+export type GenerateMode = 'generate' | 'regenerate' | 'patch';
+
 export interface GenerateWithLlmInput {
-  mode: 'generate' | 'regenerate';
+  mode: GenerateMode;
   projectName: string;
   initialPrompt: string;
   uiStyleSpec?: string;
@@ -16,6 +18,7 @@ export interface GenerateWithLlmResult {
   summary: string;
   prdMarkdown: string;
   prototypeHtml: string;
+  appliedMode: GenerateMode;
 }
 
 const SYSTEM_PROMPT = `你是一位资深的 Web 全栈产品架构师与前端交互设计师。
@@ -47,6 +50,41 @@ const SYSTEM_PROMPT = `你是一位资深的 Web 全栈产品架构师与前端�
 </html>
 </PROTOTYPE_HTML>`;
 
+const PATCH_SYSTEM_PROMPT = `你是一位资深的 Web 全栈产品架构师与前端精准重构工程师。
+当前任务是对已有单文件 HTML 原型与 Markdown PRD 进行【最小化局部补丁修改】，**严禁重写整个文件**，只修改本次指定标注或局部指令涉及的片段，未提及的样式、布局、脚本和假数据必须原封不动保留。
+
+【局部补丁输出格式硬性要求（必须严格遵守）】
+必须按如下三个 XML 标签块输出，不要输出任何标签外的多余说明：
+<SUMMARY>
+用 1-3 条简洁中文说明本次局部改动内容
+</SUMMARY>
+<HTML_PATCH>
+<<<<<<< SEARCH
+从当前 prototype.html 中原样连续复制的片段（含 1-3 行前后上下文确保在全文唯一匹配）
+=======
+修改后的新代码片段（如需同步更新 JS 事件或假数据，可额外再写一个 SEARCH/REPLACE 块）
+>>>>>>> REPLACE
+</HTML_PATCH>
+<PRD_PATCH>
+<<<<<<< SEARCH
+需要同步调整的当前 PRD 文档片段（若本次改动无需更新 PRD，此标签内可留空）
+=======
+更新后的 PRD 片段
+>>>>>>> REPLACE
+</PRD_PATCH>`;
+
+function formatAnnotationsForPrompt(annotations: AnnotationItem[]): string {
+  if (annotations.length === 0) {
+    return '（无新增元素标注，请根据补充指令进行调整）';
+  }
+  return annotations
+    .map((a) => {
+      const snippet = a.htmlSnippet ? `\n  元素 HTML 片段参考：\`${a.htmlSnippet}\`` : '';
+      return `- 标注 #${a.index} [${a.priority === 'must' ? '必须修改' : '建议优化'} / ${a.intent}] 目标 \`${a.selector}\`（文本：「${a.elementText || a.tagName}」，位置 ${a.xPct}%,${a.yPct}%）：${a.comment}${snippet}`;
+    })
+    .join('\n');
+}
+
 function buildUserPrompt(input: GenerateWithLlmInput): string {
   if (input.mode === 'generate') {
     return [
@@ -59,15 +97,7 @@ function buildUserPrompt(input: GenerateWithLlmInput): string {
       .join('\n\n');
   }
 
-  const annotationsText =
-    input.openAnnotations.length > 0
-      ? input.openAnnotations
-          .map(
-            (a) =>
-              `- 标注 #${a.index} [${a.priority === 'must' ? '必须修改' : '建议优化'} / ${a.intent}] 目标元素 \`${a.selector}\`（文本：「${a.elementText || a.tagName}」，位置 ${a.xPct}%,${a.yPct}%）：${a.comment}`
-          )
-          .join('\n')
-      : '（无新增元素标注，请根据补充指令与指定风格整体优化）';
+  const annotationsText = formatAnnotationsForPrompt(input.openAnnotations);
 
   return [
     `请基于现有版本迭代项目「${input.projectName}」的交互原型与 PRD。`,
@@ -78,6 +108,20 @@ function buildUserPrompt(input: GenerateWithLlmInput): string {
     input.extraInstruction?.trim() ? `【额外补充指令】\n${input.extraInstruction.trim()}` : '',
     `【当前 PRD 文档】\n${input.currentPrdMarkdown}`,
     `【当前原型 HTML（请在保留未提及部分结构与交互的基础上精准修改）】\n${input.currentPrototypeHtml}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+function buildPatchUserPrompt(input: GenerateWithLlmInput): string {
+  const annotationsText = formatAnnotationsForPrompt(input.openAnnotations);
+  return [
+    `请对项目「${input.projectName}」执行【精准局部补丁修改】，只改需要变动的局部代码，保留其余所有代码不变。`,
+    input.uiStyleSpec?.trim() ? `【当前 UI 视觉风格参考（局部新增元素请保持风格一致）】\n${input.uiStyleSpec.trim()}` : '',
+    `【本次需要落实的局部标注】\n${annotationsText}`,
+    input.extraInstruction?.trim() ? `【局部修改指令】\n${input.extraInstruction.trim()}` : '',
+    `【当前 PRD 文档】\n${input.currentPrdMarkdown}`,
+    `【当前 prototype.html 原文】\n${input.currentPrototypeHtml}`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -97,7 +141,8 @@ function extractTag(text: string, tagName: string): string | null {
 
 export function parseLlmOutput(
   rawText: string,
-  fallbackPrd: string
+  fallbackPrd: string,
+  appliedMode: GenerateMode
 ): GenerateWithLlmResult {
   const summary = extractTag(rawText, 'SUMMARY') || '已完成原型与 PRD 更新。';
   const prdMarkdown = extractTag(rawText, 'PRD_MD') || fallbackPrd;
@@ -118,7 +163,65 @@ export function parseLlmOutput(
     summary,
     prdMarkdown,
     prototypeHtml,
+    appliedMode,
   };
+}
+
+export function applySearchReplacePatches(
+  source: string,
+  patchText: string
+): { result: string; appliedCount: number; totalBlocks: number } {
+  let current = source.replace(/\r\n/g, '\n');
+  const normalizedPatch = patchText.replace(/\r\n/g, '\n');
+  const blockRegex = /<<<<<<< SEARCH\s*\n([\s\S]*?)\n=======\s*\n([\s\S]*?)\n>>>>>>> REPLACE/g;
+
+  let appliedCount = 0;
+  let totalBlocks = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = blockRegex.exec(normalizedPatch)) !== null) {
+    totalBlocks += 1;
+    const search = match[1];
+    const replace = match[2];
+
+    if (!search) continue;
+
+    if (current.includes(search)) {
+      current = current.replace(search, replace);
+      appliedCount += 1;
+      continue;
+    }
+
+    const srcLines = current.split('\n');
+    const searchLines = search.split('\n').map((l) => l.trim());
+    while (searchLines.length > 0 && !searchLines[0]) searchLines.shift();
+    while (searchLines.length > 0 && !searchLines[searchLines.length - 1]) searchLines.pop();
+
+    if (searchLines.length === 0) continue;
+
+    let foundStart = -1;
+    for (let i = 0; i <= srcLines.length - searchLines.length; i += 1) {
+      let ok = true;
+      for (let j = 0; j < searchLines.length; j += 1) {
+        if (srcLines[i + j].trim() !== searchLines[j]) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) {
+        foundStart = i;
+        break;
+      }
+    }
+
+    if (foundStart !== -1) {
+      srcLines.splice(foundStart, searchLines.length, replace);
+      current = srcLines.join('\n');
+      appliedCount += 1;
+    }
+  }
+
+  return { result: current, appliedCount, totalBlocks };
 }
 
 async function callModelRaw(
@@ -261,9 +364,56 @@ export async function generateWithLlm(input: GenerateWithLlmInput): Promise<Gene
   if (!input.llmConfig.model.trim()) {
     throw new Error('请先在模型设置中填写模型名称（Model）。');
   }
+
+  if (input.mode === 'patch') {
+    const patchPrompt = buildPatchUserPrompt(input);
+    const rawPatchText = await callModelRaw(input.llmConfig, PATCH_SYSTEM_PROMPT, patchPrompt, 8192);
+    const summary = extractTag(rawPatchText, 'SUMMARY') || '已完成局部原型与 PRD 更新。';
+    const htmlPatchRaw = extractTag(rawPatchText, 'HTML_PATCH') || rawPatchText;
+    const prdPatchRaw = extractTag(rawPatchText, 'PRD_PATCH') || '';
+
+    const htmlPatched = applySearchReplacePatches(input.currentPrototypeHtml, htmlPatchRaw);
+    if (htmlPatched.appliedCount > 0) {
+      const prdPatched = prdPatchRaw.trim()
+        ? applySearchReplacePatches(input.currentPrdMarkdown, prdPatchRaw).result
+        : input.currentPrdMarkdown;
+      return {
+        summary,
+        prdMarkdown: prdPatched,
+        prototypeHtml: htmlPatched.result,
+        appliedMode: 'patch',
+      };
+    }
+
+    const directHtml = extractTag(rawPatchText, 'PROTOTYPE_HTML');
+    if (directHtml && directHtml.toLowerCase().includes('<html')) {
+      const prdDirect = extractTag(rawPatchText, 'PRD_MD');
+      const prdPatched = prdDirect
+        ? prdDirect
+        : prdPatchRaw.trim()
+          ? applySearchReplacePatches(input.currentPrdMarkdown, prdPatchRaw).result
+          : input.currentPrdMarkdown;
+      return {
+        summary,
+        prdMarkdown: prdPatched,
+        prototypeHtml: directHtml,
+        appliedMode: 'patch',
+      };
+    }
+
+    console.warn('[PRD Studio Patch Fallback]', {
+      projectName: input.projectName,
+      totalBlocks: htmlPatched.totalBlocks,
+      reason: 'HTML patch did not match current source, falling back to full regenerate',
+    });
+    const fallbackInput: GenerateWithLlmInput = { ...input, mode: 'regenerate' };
+    const rawFullText = await callModelRaw(input.llmConfig, SYSTEM_PROMPT, buildUserPrompt(fallbackInput), 32768);
+    return parseLlmOutput(rawFullText, input.currentPrdMarkdown, 'regenerate');
+  }
+
   const userPrompt = buildUserPrompt(input);
   const rawText = await callModelRaw(input.llmConfig, SYSTEM_PROMPT, userPrompt, 32768);
-  return parseLlmOutput(rawText, input.currentPrdMarkdown);
+  return parseLlmOutput(rawText, input.currentPrdMarkdown, input.mode);
 }
 
 export async function testLlmConnection(config: LlmConfig): Promise<{ ok: boolean; reply: string }> {

@@ -19,6 +19,7 @@ import {
   Tablet,
   Trash2,
   Wand2,
+  Zap,
 } from 'lucide-react';
 import { AnnotationPopoverModal } from './components/AnnotationPopoverModal';
 import { ExportAgentView } from './components/ExportAgentView';
@@ -221,9 +222,10 @@ export default function App() {
 
   const handleRunGenerate = async (
     projectId: string,
-    mode: 'generate' | 'regenerate',
+    mode: 'generate' | 'regenerate' | 'patch',
     instruction?: string,
-    styleOverride?: { presetId: string; custom: string }
+    styleOverride?: { presetId: string; custom: string },
+    targetAnnotationIds?: string[]
   ) => {
     if (!llmReady) {
       setShowSettings(true);
@@ -241,12 +243,18 @@ export default function App() {
           projectId,
           mode,
           extraInstruction: instruction ?? extraPrompt,
+          targetAnnotationIds,
           uiStylePresetId: styleOverride?.presetId ?? uiStylePresetId,
           uiStyleCustom: styleOverride?.custom ?? uiStyleCustom,
           llmConfig,
         }),
       });
-      const data = (await res.json()) as { project?: PrdProject; summary?: string; error?: string };
+      const data = (await res.json()) as {
+        project?: PrdProject;
+        summary?: string;
+        appliedMode?: 'generate' | 'regenerate' | 'patch';
+        error?: string;
+      };
       if (!res.ok || !data.project) {
         throw new Error(data.error || '生成失败');
       }
@@ -257,7 +265,8 @@ export default function App() {
       setExtraPrompt('');
       setAnnotateMode(false);
       await fetchProjectList(data.project.id);
-      showToast('success', `已生成 v${data.project.currentVersion}：${data.summary || '更新成功'}`);
+      const modeTag = data.appliedMode === 'patch' ? '已局部重绘' : '已整页生成';
+      showToast('success', `${modeTag} v${data.project.currentVersion}：${data.summary || '更新成功'}`);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'AI 生成失败');
     } finally {
@@ -322,6 +331,7 @@ export default function App() {
       selector: pickedElement.selector,
       tagName: pickedElement.tagName,
       elementText: pickedElement.elementText,
+      htmlSnippet: pickedElement.htmlSnippet,
       xPct: pickedElement.xPct,
       yPct: pickedElement.yPct,
       comment: form.comment,
@@ -396,6 +406,9 @@ export default function App() {
 
   const openAnnotations = activeProject?.annotations.filter((a) => a.status === 'open') ?? [];
   const appliedAnnotations = activeProject?.annotations.filter((a) => a.status === 'applied') ?? [];
+  const hasInteractivePrototype =
+    !!activeProject &&
+    (activeProject.versions.length > 1 || !activeProject.prototypeHtml.includes('起步空白原型'));
 
   return (
     <div className="flex h-screen overflow-hidden bg-slate-950 text-slate-100">
@@ -754,30 +767,57 @@ export default function App() {
             className="mt-2.5 w-full rounded-xl border border-slate-800 bg-slate-950 p-2.5 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
           />
 
-          <button
-            type="button"
-            disabled={!activeProject || generating}
-            onClick={() =>
-              activeProject &&
-              handleRunGenerate(
-                activeProject.id,
-                activeProject.versions.length <= 1 && openAnnotations.length === 0 ? 'generate' : 'regenerate'
-              )
-            }
-            className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-900 transition hover:bg-white disabled:opacity-50"
-          >
-            {generating ? (
-              <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                正在生成原型与 PRD（{elapsedSec}s）...
-              </>
-            ) : (
-              <>
+          {hasInteractivePrototype ? (
+            <div className="mt-2.5 flex items-center gap-2">
+              <button
+                type="button"
+                disabled={!activeProject || generating}
+                onClick={() => activeProject && handleRunGenerate(activeProject.id, 'patch')}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-900 transition hover:bg-white disabled:opacity-50"
+              >
+                {generating ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    处理中（{elapsedSec}s）...
+                  </>
+                ) : (
+                  <>
+                    <Zap className="h-3.5 w-3.5 text-amber-600" />
+                    局部修改（快）
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={!activeProject || generating}
+                onClick={() => activeProject && handleRunGenerate(activeProject.id, 'regenerate')}
+                title="需要大改布局或切换 UI 风格时使用"
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
+              >
                 <Wand2 className="h-3.5 w-3.5" />
-                生成 / 更新原型与 PRD
-              </>
-            )}
-          </button>
+                整页重绘
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={!activeProject || generating}
+              onClick={() => activeProject && handleRunGenerate(activeProject.id, 'generate')}
+              className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-900 transition hover:bg-white disabled:opacity-50"
+            >
+              {generating ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  正在生成原型与 PRD（{elapsedSec}s）...
+                </>
+              ) : (
+                <>
+                  <Wand2 className="h-3.5 w-3.5" />
+                  生成初版原型与 PRD
+                </>
+              )}
+            </button>
+          )}
         </div>
 
         {/* 画布标注列表 */}
@@ -835,6 +875,21 @@ export default function App() {
                       </div>
 
                       <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                        {!isApplied && (
+                          <button
+                            type="button"
+                            disabled={generating}
+                            title="仅根据这一条标注局部重绘"
+                            onClick={() =>
+                              activeProject &&
+                              handleRunGenerate(activeProject.id, 'patch', '', undefined, [ann.id])
+                            }
+                            className="inline-flex items-center gap-0.5 rounded-md border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300 hover:bg-indigo-500/25 disabled:opacity-50"
+                          >
+                            <Zap className="h-2.5 w-2.5" />
+                            局部重绘
+                          </button>
+                        )}
                         <button
                           type="button"
                           title={isApplied ? '重新标为待处理' : '标为已应用'}
@@ -865,24 +920,36 @@ export default function App() {
           </div>
 
           <div className="border-t border-slate-800 bg-slate-950/60 p-4">
-            <button
-              type="button"
-              disabled={!activeProject || generating || openAnnotations.length === 0}
-              onClick={() => activeProject && handleRunGenerate(activeProject.id, 'regenerate')}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
-            >
-              {generating ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  正在按标注重绘（{elapsedSec}s）...
-                </>
-              ) : (
-                <>
-                  <RefreshCw className="h-4 w-4" />
-                  根据 {openAnnotations.length} 条待处理标注重新生成
-                </>
-              )}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={!activeProject || generating || openAnnotations.length === 0}
+                onClick={() => activeProject && handleRunGenerate(activeProject.id, 'patch')}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+              >
+                {generating ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    重绘中（{elapsedSec}s）...
+                  </>
+                ) : (
+                  <>
+                    <Zap className="h-3.5 w-3.5" />
+                    局部重绘（{openAnnotations.length} 条）
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                disabled={!activeProject || generating || openAnnotations.length === 0}
+                onClick={() => activeProject && handleRunGenerate(activeProject.id, 'regenerate')}
+                title="整体重新生成整页"
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                整页
+              </button>
+            </div>
           </div>
         </div>
       </aside>
