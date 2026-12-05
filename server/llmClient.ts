@@ -159,16 +159,46 @@ async function callModelRaw(
 
     const data = (await res.json().catch(() => ({}))) as {
       error?: { message?: string };
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      promptFeedback?: { blockReason?: string };
+      candidates?: Array<{
+        finishReason?: string;
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+      }>;
+      usageMetadata?: { thoughtsTokenCount?: number; candidatesTokenCount?: number };
     };
 
     if (!res.ok) {
       throw new Error(data.error?.message || `Gemini API 请求失败（HTTP ${res.status}）`);
     }
 
-    const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+    const candidate = data.candidates?.[0];
+    const parts = candidate?.content?.parts || [];
+    const answerText = parts
+      .filter((p) => !p.thought)
+      .map((p) => p.text || '')
+      .join('');
+    const text = answerText.trim() ? answerText : parts.map((p) => p.text || '').join('');
+
     if (!text.trim()) {
-      throw new Error('Gemini API 返回空内容，请检查模型名称或配额。');
+      const finishReason = candidate?.finishReason;
+      const blockReason = data.promptFeedback?.blockReason;
+      console.error('[PRD Studio LLM Empty]', {
+        provider: 'gemini',
+        model,
+        finishReason,
+        blockReason,
+        usageMetadata: data.usageMetadata,
+      });
+      const details = [
+        finishReason ? `finishReason=${finishReason}` : '',
+        blockReason ? `blockReason=${blockReason}` : '',
+        data.usageMetadata?.thoughtsTokenCount ? `thoughtsTokens=${data.usageMetadata.thoughtsTokenCount}` : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      throw new Error(
+        `Gemini API 返回空内容${details ? `（${details}）` : ''}，请检查模型名称、配额或调高输出上限。`
+      );
     }
     return text;
   }
@@ -199,16 +229,25 @@ async function callModelRaw(
 
   const data = (await res.json().catch(() => ({}))) as {
     error?: { message?: string };
-    choices?: Array<{ message?: { content?: string } }>;
+    choices?: Array<{ finish_reason?: string; message?: { content?: string } }>;
   };
 
   if (!res.ok) {
     throw new Error(data.error?.message || `模型接口请求失败（HTTP ${res.status}）`);
   }
 
-  const text = data.choices?.[0]?.message?.content || '';
+  const choice = data.choices?.[0];
+  const text = choice?.message?.content || '';
   if (!text.trim()) {
-    throw new Error('模型返回内容为空，请检查 Base URL 与模型名称是否正确。');
+    const finishReason = choice?.finish_reason;
+    console.error('[PRD Studio LLM Empty]', {
+      provider: config.provider,
+      model: config.model.trim(),
+      finishReason,
+    });
+    throw new Error(
+      `模型返回内容为空${finishReason ? `（finish_reason=${finishReason}）` : ''}，请检查 Base URL 与模型名称是否正确。`
+    );
   }
   return text;
 }
@@ -218,7 +257,7 @@ export async function generateWithLlm(input: GenerateWithLlmInput): Promise<Gene
     throw new Error('请先在模型设置中填写模型名称（Model）。');
   }
   const userPrompt = buildUserPrompt(input);
-  const rawText = await callModelRaw(input.llmConfig, SYSTEM_PROMPT, userPrompt, 16384);
+  const rawText = await callModelRaw(input.llmConfig, SYSTEM_PROMPT, userPrompt, 32768);
   return parseLlmOutput(rawText, input.currentPrdMarkdown);
 }
 
@@ -226,7 +265,7 @@ export async function testLlmConnection(config: LlmConfig): Promise<{ ok: boolea
   if (!config.model.trim()) {
     throw new Error('请填写模型名称。');
   }
-  const reply = await callModelRaw(config, '你是一个连通性测试助手。', '请只回复 OK 两个字母。', 32);
+  const reply = await callModelRaw(config, '你是一个连通性测试助手。', '请只回复 OK 两个字母。', 2048);
   return { ok: true, reply: reply.trim().slice(0, 80) };
 }
 

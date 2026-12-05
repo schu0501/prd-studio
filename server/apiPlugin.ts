@@ -317,6 +317,7 @@ export function prdStudioApiPlugin(): Plugin {
           next();
         } catch (err) {
           const message = err instanceof Error ? err.message : '本地接口处理异常';
+          console.error('[PRD Studio API Error]', method, urlPath, message);
           sendJson(res, 500, { error: message });
         }
       });
