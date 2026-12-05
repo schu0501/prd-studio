@@ -61,9 +61,17 @@ export function AnnotationPopoverModal({
         </div>
 
         <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs">
-          <div className="flex items-center gap-1.5 font-medium text-slate-200">
-            <MapPin className="h-3.5 w-3.5 text-indigo-400" />
-            <span className="truncate">{picked.elementText || `<${picked.tagName}> 元素`}</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 font-medium text-slate-200">
+              <MapPin className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+              <span className="truncate">{picked.elementText || `<${picked.tagName}> 元素`}</span>
+            </div>
+            {picked.moduleId && (
+              <span className="shrink-0 rounded bg-indigo-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-300">
+                {picked.moduleId}
+                {picked.moduleName ? ` · ${picked.moduleName}` : ''}
+              </span>
+            )}
           </div>
           <div className="mt-1 truncate font-mono text-[11px] text-slate-500">{picked.selector}</div>
         </div>

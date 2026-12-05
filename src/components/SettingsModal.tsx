@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { CheckCircle2, Loader2, PlugZap, RefreshCw, X, AlertCircle } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { CheckCircle2, Download, Loader2, PlugZap, RefreshCw, Upload, X, AlertCircle } from 'lucide-react';
 import type { LlmConfig } from '../types';
 import { LLM_PRESETS } from '../utils/llmPresets';
 
@@ -23,6 +23,7 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
     const preset = LLM_PRESETS.find((p) => p.id === initialConfig.presetId);
     return !preset || !preset.suggestedModels.includes(initialConfig.model);
   });
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const selectedPreset = LLM_PRESETS.find((p) => p.id === config.presetId) ?? LLM_PRESETS[0];
 
@@ -105,6 +106,47 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
     e.preventDefault();
     onSave(config);
     onClose();
+  };
+
+  const handleExportConfig = () => {
+    const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `prd-studio-llm-${config.presetId || 'config'}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setTestResult({ ok: true, message: '已导出模型配置 JSON（含 API Key，请注意本地妥善保管）。' });
+  };
+
+  const handleImportConfig = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Partial<LlmConfig>;
+      if (!parsed || typeof parsed !== 'object' || typeof parsed.model !== 'string' || typeof parsed.provider !== 'string') {
+        throw new Error('配置文件缺少必要的 provider 或 model 字段。');
+      }
+      if (parsed.provider !== 'gemini' && parsed.provider !== 'openai-compatible') {
+        throw new Error('不支持的 provider 类型。');
+      }
+      setConfig({
+        presetId: typeof parsed.presetId === 'string' ? parsed.presetId : 'custom',
+        provider: parsed.provider,
+        baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
+        apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+        model: parsed.model,
+      });
+      setCustomMode(true);
+      setTestResult({ ok: true, message: `已导入模型配置（${parsed.model}），点击「保存设置」即可生效。` });
+    } catch (err) {
+      setTestResult({
+        ok: false,
+        message: err instanceof Error ? err.message : '导入配置 JSON 失败。',
+      });
+    }
   };
 
   return (
@@ -236,16 +278,43 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
             </div>
           )}
 
-          <div className="flex items-center justify-between pt-2">
-            <button
-              type="button"
-              onClick={handleTest}
-              disabled={testing}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-60"
-            >
-              {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlugZap className="h-3.5 w-3.5" />}
-              测试连接
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleTest}
+                disabled={testing}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-60"
+              >
+                {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlugZap className="h-3.5 w-3.5" />}
+                测试连接
+              </button>
+              <button
+                type="button"
+                title="导出当前配置 JSON（含 API Key，请妥善保管）"
+                onClick={handleExportConfig}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                <Download className="h-3.5 w-3.5" />
+                导出
+              </button>
+              <button
+                type="button"
+                title="从 JSON 文件导入模型配置"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                导入
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={handleImportConfig}
+                className="hidden"
+              />
+            </div>
 
             <div className="flex items-center gap-2">
               <button

@@ -24,6 +24,8 @@ export interface AnnotationItem {
   comment: string;
   intent: AnnotationIntent;
   priority: AnnotationPriority;
+  moduleId?: string;
+  moduleName?: string;
   status: 'open' | 'applied';
   appliedInVersion?: number;
   createdAt: string;

@@ -5,6 +5,8 @@ export interface PickedElementPayload {
   tagName: string;
   elementText: string;
   htmlSnippet?: string;
+  moduleId?: string;
+  moduleName?: string;
   xPct: number;
   yPct: number;
 }
@@ -345,6 +347,9 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
     var docH = Math.max(document.documentElement.scrollHeight, window.innerHeight);
     var xPct = Math.round(((e.clientX + window.scrollX) / docW) * 100);
     var yPct = Math.round(((e.clientY + window.scrollY) / docH) * 100);
+    var modEl = target && target.closest ? target.closest('[data-prd-module]') : null;
+    var moduleId = modEl ? modEl.getAttribute('data-prd-module') || undefined : undefined;
+    var moduleName = modEl ? (modEl.getAttribute('data-prd-module-name') || inferModuleLabel(modEl)) : undefined;
     window.parent.postMessage({
       type: 'ELEMENT_PICKED',
       payload: {
@@ -352,6 +357,8 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
         tagName: (target.tagName || 'div').toLowerCase(),
         elementText: getElementSummary(target),
         htmlSnippet: getHtmlSnippet(target),
+        moduleId: moduleId,
+        moduleName: moduleName,
         xPct: Math.max(1, Math.min(99, xPct)),
         yPct: Math.max(1, Math.min(99, yPct))
       }

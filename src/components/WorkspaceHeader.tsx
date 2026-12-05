@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import {
+  ChevronDown,
   Eye,
   EyeOff,
   FileText,
@@ -9,6 +11,7 @@ import {
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  RotateCcw,
   Send,
   Smartphone,
   Tablet,
@@ -31,6 +34,7 @@ interface WorkspaceHeaderProps {
   onToggleRight: () => void;
   onChangeMainTab: (tab: MainTab) => void;
   onChangePreviewVersion: (version: number | null) => void;
+  onRestoreVersion: (version: number) => void;
   onToggleShowPins: () => void;
   onToggleAnnotateMode: () => void;
   onChangeViewport: (viewport: ViewportSize) => void;
@@ -49,10 +53,13 @@ export function WorkspaceHeader({
   onToggleRight,
   onChangeMainTab,
   onChangePreviewVersion,
+  onRestoreVersion,
   onToggleShowPins,
   onToggleAnnotateMode,
   onChangeViewport,
 }: WorkspaceHeaderProps) {
+  const [historyOpen, setHistoryOpen] = useState(false);
+
   return (
     <header className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-800 bg-slate-900 px-3.5 py-2.5">
       <div className="flex items-center gap-2">
@@ -105,22 +112,85 @@ export function WorkspaceHeader({
         </div>
 
         {activeProject && (
-          <div className="hidden items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 text-xs text-slate-300 sm:inline-flex">
-            <History className="h-3.5 w-3.5 text-slate-500" />
-            <select
-              value={previewVersion ?? activeProject.currentVersion}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                onChangePreviewVersion(v === activeProject.currentVersion ? null : v);
-              }}
-              className="bg-transparent text-xs font-medium text-slate-200 outline-none"
+          <div className="relative hidden sm:block">
+            <button
+              type="button"
+              onClick={() => setHistoryOpen((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
             >
-              {[...activeProject.versions].reverse().map((snap) => (
-                <option key={snap.version} value={snap.version} className="bg-slate-900 text-slate-100">
-                  v{snap.version} {snap.version === activeProject.currentVersion ? '(当前)' : '(历史)'}
-                </option>
-              ))}
-            </select>
+              <History className="h-3.5 w-3.5 text-slate-400" />
+              <span>
+                v{previewVersion ?? activeProject.currentVersion}{' '}
+                {(previewVersion ?? activeProject.currentVersion) === activeProject.currentVersion ? '(当前)' : '(历史)'}
+              </span>
+              <ChevronDown className="h-3 w-3 text-slate-500" />
+            </button>
+
+            {historyOpen && (
+              <>
+                <div className="fixed inset-0 z-30" onClick={() => setHistoryOpen(false)} />
+                <div className="absolute left-0 top-full z-40 mt-2 w-80 overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-2xl">
+                  <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2 text-[11px] font-semibold text-slate-300">
+                    <span>版本快照历史 ({activeProject.versions.length})</span>
+                    <span className="text-slate-500">当前 v{activeProject.currentVersion}</span>
+                  </div>
+                  <div className="max-h-72 divide-y divide-slate-800/80 overflow-y-auto">
+                    {[...activeProject.versions].reverse().map((snap) => {
+                      const isCurrent = snap.version === activeProject.currentVersion;
+                      const isPreviewing = previewVersion === snap.version;
+                      return (
+                        <div key={snap.version} className="space-y-1.5 p-3 hover:bg-slate-800/40">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-xs font-bold text-indigo-300">
+                              v{snap.version}{' '}
+                              {isCurrent && (
+                                <span className="ml-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                                  当前
+                                </span>
+                              )}
+                            </span>
+                            <span className="text-[10px] text-slate-500">
+                              {new Date(snap.createdAt).toLocaleString('zh-CN', { hour12: false })}
+                            </span>
+                          </div>
+                          <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-200">{snap.summary}</p>
+                          {snap.promptUsed && (
+                            <p className="truncate font-mono text-[10px] text-slate-500">指令：{snap.promptUsed}</p>
+                          )}
+                          {!isCurrent && (
+                            <div className="flex items-center gap-2 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onChangePreviewVersion(isPreviewing ? null : snap.version);
+                                  onChangeMainTab('prototype');
+                                  setHistoryOpen(false);
+                                }}
+                                className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] text-slate-200 hover:bg-slate-700"
+                              >
+                                <Eye className="h-2.5 w-2.5" />
+                                {isPreviewing ? '退出预览' : '预览'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onRestoreVersion(snap.version);
+                                  setHistoryOpen(false);
+                                }}
+                                className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-200 hover:bg-amber-500/25"
+                              >
+                                <RotateCcw className="h-2.5 w-2.5" />
+                                恢复到此版
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>

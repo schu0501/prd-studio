@@ -13,11 +13,12 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react';
-import type { DetectedDomModule, ModuleCategory, ModuleSpec } from '../types';
+import type { AnnotationItem, DetectedDomModule, ModuleCategory, ModuleSpec } from '../types';
 
 interface ModuleSpecPanelProps {
   modules: ModuleSpec[];
   detectedModules: DetectedDomModule[];
+  annotations?: AnnotationItem[];
   generating: boolean;
   auditing: boolean;
   onRescanDom: () => void;
@@ -25,6 +26,7 @@ interface ModuleSpecPanelProps {
   onUpdateModules: (next: ModuleSpec[]) => Promise<void>;
   onRegenerateModule: (moduleId: string) => void;
   onAuditMissing: (missing: DetectedDomModule[]) => void;
+  onJumpToAnnotations?: () => void;
 }
 
 const CATEGORY_META: { id: ModuleCategory; title: string; badge: string }[] = [
@@ -43,6 +45,7 @@ function isDomMatchedBySpec(dom: DetectedDomModule, spec: ModuleSpec): boolean {
 export function ModuleSpecPanel({
   modules,
   detectedModules,
+  annotations = [],
   generating,
   auditing,
   onRescanDom,
@@ -50,6 +53,7 @@ export function ModuleSpecPanel({
   onUpdateModules,
   onRegenerateModule,
   onAuditMissing,
+  onJumpToAnnotations,
 }: ModuleSpecPanelProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editingDraft, setEditingDraft] = useState<ModuleSpec | null>(null);
@@ -74,6 +78,15 @@ export function ModuleSpecPanel({
   }, [detectedModules, modules]);
 
   const coveredCount = Math.max(0, detectedModules.length - uncoveredDomModules.length);
+
+  const openAnnotationCountByModule = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const ann of annotations) {
+      if (ann.status !== 'open' || !ann.moduleId) continue;
+      counts.set(ann.moduleId, (counts.get(ann.moduleId) || 0) + 1);
+    }
+    return counts;
+  }, [annotations]);
 
   const handleStartEdit = (spec: ModuleSpec) => {
     setExpandedId(spec.id);
@@ -254,6 +267,7 @@ export function ModuleSpecPanel({
                   const isExpanded = expandedId === spec.id;
                   const isEditing = editingDraft?.id === spec.id;
                   const isOrphan = detectedModules.length > 0 && !matchedSpecIds.has(spec.id);
+                  const openAnnCount = openAnnotationCountByModule.get(spec.id) || 0;
 
                   return (
                     <div
@@ -280,6 +294,26 @@ export function ModuleSpecPanel({
                               {spec.id}
                             </span>
                             <span className="truncate text-xs font-semibold text-slate-100">{spec.name}</span>
+                            {openAnnCount > 0 && (
+                              <span
+                                role="button"
+                                tabIndex={0}
+                                title="该模块有待处理的画布标注，点击查看"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onJumpToAnnotations?.();
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.stopPropagation();
+                                    onJumpToAnnotations?.();
+                                  }
+                                }}
+                                className="shrink-0 rounded-full bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300 hover:bg-rose-500/30"
+                              >
+                                {openAnnCount} 待改
+                              </span>
+                            )}
                             {isExpanded ? (
                               <ChevronUp className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                             ) : (

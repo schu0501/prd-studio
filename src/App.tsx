@@ -8,7 +8,6 @@ import {
   Loader2,
   Palette,
   Plus,
-  Save,
   Settings,
   Sparkles,
   Square,
@@ -20,6 +19,7 @@ import { AnnotationPopoverModal } from './components/AnnotationPopoverModal';
 import { ExportAgentView } from './components/ExportAgentView';
 import { ModuleSpecPanel } from './components/ModuleSpecPanel';
 import { NewProjectModal } from './components/NewProjectModal';
+import { PrdEditorView } from './components/PrdEditorView';
 import { SettingsModal } from './components/SettingsModal';
 import { WorkspaceHeader, type MainTab, type ViewportSize } from './components/WorkspaceHeader';
 import type {
@@ -420,6 +420,8 @@ export default function App() {
       tagName: pickedElement.tagName,
       elementText: pickedElement.elementText,
       htmlSnippet: pickedElement.htmlSnippet,
+      moduleId: pickedElement.moduleId,
+      moduleName: pickedElement.moduleName,
       xPct: pickedElement.xPct,
       yPct: pickedElement.yPct,
       comment: form.comment,
@@ -686,6 +688,7 @@ export default function App() {
           onToggleRight={() => setRightOpen((prev) => !prev)}
           onChangeMainTab={setMainTab}
           onChangePreviewVersion={setPreviewVersion}
+          onRestoreVersion={handleRestoreVersion}
           onToggleShowPins={() => setShowPins((prev) => !prev)}
           onToggleAnnotateMode={() => {
             setAnnotateMode((prev) => {
@@ -781,31 +784,17 @@ export default function App() {
               </div>
             </div>
           ) : mainTab === 'prd' ? (
-            <div className="mx-auto flex h-full max-w-4xl flex-col p-6">
-              <div className="mb-3 flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-100">{activeProject.name} — PRD 文档</h2>
-                  <p className="text-xs text-slate-400">支持直接编辑并保存；每次 AI 重绘也会同步更新文档内容。</p>
-                </div>
-                <button
-                  type="button"
-                  disabled={!prdDirty || savingPrd}
-                  onClick={handleSavePrd}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  {savingPrd ? '保存中...' : prdDirty ? '保存 PRD 修改' : '已保存'}
-                </button>
-              </div>
-              <textarea
-                value={prdDraft}
-                onChange={(e) => {
-                  setPrdDraft(e.target.value);
-                  setPrdDirty(true);
-                }}
-                className="min-h-0 flex-1 resize-none rounded-2xl border border-slate-800 bg-slate-900 p-5 font-mono text-xs leading-relaxed text-slate-100 shadow-xs outline-none focus:border-indigo-500"
-              />
-            </div>
+            <PrdEditorView
+              project={activeProject}
+              prdDraft={prdDraft}
+              prdDirty={prdDirty}
+              savingPrd={savingPrd}
+              onChangeDraft={(next) => {
+                setPrdDraft(next);
+                setPrdDirty(true);
+              }}
+              onSavePrd={handleSavePrd}
+            />
           ) : (
             <ExportAgentView project={activeProject} />
           )}
@@ -959,6 +948,7 @@ export default function App() {
               <ModuleSpecPanel
                 modules={projectModules}
                 detectedModules={detectedModules}
+                annotations={activeProject?.annotations}
                 generating={generating}
                 auditing={auditingModules}
                 onRescanDom={() => iframeRef.current?.contentWindow?.postMessage({ type: 'SCAN_MODULES' }, '*')}
@@ -968,6 +958,7 @@ export default function App() {
                   activeProject && handleRunGenerate(activeProject.id, 'patch', '', undefined, undefined, moduleId)
                 }
                 onAuditMissing={handleAuditMissingModules}
+                onJumpToAnnotations={() => setRightTab('annotations')}
               />
             ) : (
               <>
@@ -1013,6 +1004,11 @@ export default function App() {
                           <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
                             {INTENT_LABEL[ann.intent]}
                           </span>
+                          {ann.moduleId && (
+                            <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300">
+                              {ann.moduleId}
+                            </span>
+                          )}
                           {isApplied && (
                             <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-400">
                               <CheckCircle2 className="h-3 w-3" />
