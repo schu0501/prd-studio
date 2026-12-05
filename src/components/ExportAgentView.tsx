@@ -20,6 +20,8 @@ function downloadFile(filename: string, content: string, mimeType: string) {
 
 export function ExportAgentView({ project }: ExportAgentViewProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [openingFolder, setOpeningFolder] = useState(false);
+  const [folderMsg, setFolderMsg] = useState<string | null>(null);
 
   const dirPath = project.workspacePath || `workspace/${project.id}`;
   const openCount = project.annotations.filter((a) => a.status === 'open').length;
@@ -47,6 +49,23 @@ export function ExportAgentView({ project }: ExportAgentViewProps) {
     window.setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
   };
 
+  const handleOpenFolder = async () => {
+    setOpeningFolder(true);
+    setFolderMsg(null);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(project.id)}/open-folder`, {
+        method: 'POST',
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) throw new Error(data.error || '打开目录失败');
+      setFolderMsg('已在资源管理器中打开项目文件夹');
+    } catch (err) {
+      setFolderMsg(err instanceof Error ? err.message : '打开目录失败');
+    } finally {
+      setOpeningFolder(false);
+    }
+  };
+
   const handleDownloadHtml = async () => {
     let twSource: string | undefined;
     try {
@@ -71,7 +90,16 @@ export function ExportAgentView({ project }: ExportAgentViewProps) {
               你在工作台里的每次生成、保存 PRD 或标注落钉，都会自动写入以下本地路径，研发 Agent 可直接读取。
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={openingFolder}
+              onClick={handleOpenFolder}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+              {openingFolder ? '正在打开...' : '打开文件夹'}
+            </button>
             <button
               type="button"
               onClick={() => downloadFile('PRD.md', buildFullPrdMarkdown(project), 'text/markdown;charset=utf-8')}
@@ -90,6 +118,11 @@ export function ExportAgentView({ project }: ExportAgentViewProps) {
             </button>
           </div>
         </div>
+        {folderMsg && (
+          <div className="mt-3 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-3 py-1.5 text-xs text-indigo-200">
+            {folderMsg}
+          </div>
+        )}
 
         <div className="mt-4 space-y-2.5">
           {[

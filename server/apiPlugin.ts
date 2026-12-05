@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
@@ -392,6 +393,31 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
               appliedMode: generated.appliedMode,
               patchWarning: generated.patchWarning,
             });
+            return;
+          }
+
+          if (method === 'POST' && urlPath === '/system/shutdown') {
+            sendJson(res, 200, { ok: true });
+            setTimeout(() => {
+              process.exit(0);
+            }, 200);
+            return;
+          }
+
+          const openFolderMatch = urlPath.match(/^\/projects\/([^/]+)\/open-folder$/);
+          if (method === 'POST' && openFolderMatch) {
+            const projectId = decodeURIComponent(openFolderMatch[1]);
+            const dir = resolveProjectDir(projectId);
+            await fs.mkdir(dir, { recursive: true });
+            const cmd =
+              process.platform === 'win32'
+                ? 'explorer.exe'
+                : process.platform === 'darwin'
+                  ? 'open'
+                  : 'xdg-open';
+            const child = spawn(cmd, [dir], { detached: true, stdio: 'ignore' });
+            child.unref();
+            sendJson(res, 200, { ok: true, path: dir });
             return;
           }
 

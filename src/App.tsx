@@ -8,6 +8,7 @@ import {
   Loader2,
   Palette,
   Plus,
+  Power,
   Settings,
   Sparkles,
   Square,
@@ -359,6 +360,21 @@ export default function App() {
     generateAbortRef.current?.abort();
   };
 
+  const handleShutdownServer = async () => {
+    if (!window.confirm('确定停止 PRD Studio 本地后台服务吗？停止后直接关闭此窗口即可。')) {
+      return;
+    }
+    try {
+      await fetch('/api/system/shutdown', { method: 'POST' });
+      showToast('info', '本地后台服务已停止，你现在可以安全关闭此窗口。');
+      window.setTimeout(() => {
+        window.close();
+      }, 300);
+    } catch {
+      showToast('info', '后台服务已停止或未响应。');
+    }
+  };
+
   const handleCreateProject = async (payload: {
     name: string;
     initialPrompt: string;
@@ -668,6 +684,14 @@ export default function App() {
                 </div>
               </div>
               <Settings className="h-4 w-4 shrink-0 text-slate-500" />
+            </button>
+            <button
+              type="button"
+              onClick={handleShutdownServer}
+              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-800/80 px-3 py-1.5 text-[11px] font-medium text-slate-400 transition hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
+            >
+              <Power className="h-3 w-3" />
+              停止后台服务
             </button>
           </div>
         </aside>
