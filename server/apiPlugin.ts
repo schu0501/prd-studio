@@ -1,60 +1,44 @@
 import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
-import type { Plugin } from 'vite';
+import type { Connect, Plugin } from 'vite';
 import type { DetectedDomModule, LlmConfig, PrdProject, PrdProjectSummary, TargetPlatformId } from '../src/types';
 import { DEFAULT_TARGET_PLATFORM_ID, formatPlatformSpec } from '../src/utils/platformPresets';
+import { buildFullPrdMarkdown } from '../src/utils/prdExport';
 import { DEFAULT_UI_STYLE_PRESET_ID, formatUiStyleSpec } from '../src/utils/uiStylePresets';
 import { auditMissingModulesWithLlm, fetchAvailableModels, generateWithLlm, testLlmConnection } from './llmClient';
 import { createSampleProject, createStarterPrdMarkdown, createStarterPrototypeHtml } from './sampleProject';
-import { buildFullPrdMarkdown } from '../src/utils/prdExport';
+import {
+  PROJECT_ID_RE,
+  enqueueProjectOp,
+  getWorkspaceRoot,
+  isAllowedLocalHost,
+  resolveProjectDir,
+  slugifyProjectName,
+  writeFileAtomic,
+} from './workspaceStore';
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
-const PROJECT_ID_RE = /^[a-z0-9][a-z0-9-_]{0,63}$/;
-
-function getWorkspaceRoot(): string {
-  return path.resolve(process.cwd(), 'workspace');
-}
-
-function resolveProjectDir(projectId: string): string {
-  if (!PROJECT_ID_RE.test(projectId)) {
-    throw new Error('非法的项目 ID。');
-  }
-  const root = getWorkspaceRoot();
-  const target = path.resolve(root, projectId);
-  if (!target.startsWith(root + path.sep)) {
-    throw new Error('非法的项目路径。');
-  }
-  return target;
-}
-
-function slugifyProjectName(name: string): string {
-  const ascii = name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 32);
-  const stamp = Date.now().toString(36);
-  return ascii ? `${ascii}-${stamp}` : `prd-${stamp}`;
-}
 
 async function persistProject(project: PrdProject): Promise<PrdProject> {
-  const dir = resolveProjectDir(project.id);
-  await fs.mkdir(dir, { recursive: true });
+  return enqueueProjectOp(project.id, async () => {
+    const dir = resolveProjectDir(project.id);
+    await fs.mkdir(dir, { recursive: true });
 
-  const { workspacePath: _ignored, ...cleanProject } = project;
-  await Promise.all([
-    fs.writeFile(path.join(dir, 'project.json'), JSON.stringify(cleanProject, null, 2), 'utf8'),
-    fs.writeFile(path.join(dir, 'PRD.md'), buildFullPrdMarkdown(cleanProject), 'utf8'),
-    fs.writeFile(path.join(dir, 'prototype.html'), cleanProject.prototypeHtml, 'utf8'),
-    fs.writeFile(path.join(dir, 'annotations.json'), JSON.stringify(cleanProject.annotations, null, 2), 'utf8'),
-    fs.writeFile(path.join(dir, 'modules.json'), JSON.stringify(cleanProject.modules ?? [], null, 2), 'utf8'),
-  ]);
+    const { workspacePath: _ignored, ...cleanProject } = project;
+    await Promise.all([
+      writeFileAtomic(path.join(dir, 'project.json'), JSON.stringify(cleanProject, null, 2)),
+      writeFileAtomic(path.join(dir, 'PRD.md'), buildFullPrdMarkdown(cleanProject)),
+      writeFileAtomic(path.join(dir, 'prototype.html'), cleanProject.prototypeHtml),
+      writeFileAtomic(path.join(dir, 'annotations.json'), JSON.stringify(cleanProject.annotations, null, 2)),
+      writeFileAtomic(path.join(dir, 'modules.json'), JSON.stringify(cleanProject.modules ?? [], null, 2)),
+    ]);
 
-  return {
-    ...cleanProject,
-    workspacePath: dir,
-  };
+    return {
+      ...cleanProject,
+      workspacePath: dir,
+    };
+  });
 }
 
 async function ensureSeedProject(): Promise<void> {
@@ -150,34 +134,36 @@ async function readJsonBody<T>(req: IncomingMessage): Promise<T> {
 
 let cachedTailwindBrowserJs: string | null = null;
 
-export function prdStudioApiPlugin(): Plugin {
-  return {
-    name: 'prd-studio-local-api',
-    configureServer(server) {
-      server.middlewares.use('/vendor/tailwind-browser.js', async (_req, res, next) => {
-        try {
-          if (!cachedTailwindBrowserJs) {
-            const twPath = path.resolve(
-              process.cwd(),
-              'node_modules/@tailwindcss/browser/dist/index.global.js'
-            );
-            cachedTailwindBrowserJs = await fs.readFile(twPath, 'utf8');
-          }
-          res.statusCode = 200;
-          res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-          res.setHeader('Access-Control-Allow-Origin', '*');
-          res.setHeader('Cache-Control', 'public, max-age=3600');
-          res.end(cachedTailwindBrowserJs);
-        } catch (err) {
-          next(err);
-        }
-      });
+function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
+  middlewares.use('/vendor/tailwind-browser.js', async (_req, res, next) => {
+    try {
+      if (!cachedTailwindBrowserJs) {
+        const twPath = path.resolve(
+          process.cwd(),
+          'node_modules/@tailwindcss/browser/dist/index.global.js'
+        );
+        cachedTailwindBrowserJs = await fs.readFile(twPath, 'utf8');
+      }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.end(cachedTailwindBrowserJs);
+    } catch (err) {
+      next(err);
+    }
+  });
 
-      server.middlewares.use('/api', async (req, res, next) => {
-        const method = req.method || 'GET';
-        const urlPath = (req.url || '/').split('?')[0];
+  middlewares.use('/api', async (req, res, next) => {
+    if (!isAllowedLocalHost(req.headers.host)) {
+      sendJson(res, 403, { error: '禁止非本机 Host 访问本地工作台接口。' });
+      return;
+    }
 
-        try {
+    const method = req.method || 'GET';
+    const urlPath = (req.url || '/').split('?')[0];
+
+    try {
           if (method === 'GET' && urlPath === '/projects') {
             const list = await listProjects();
             sendJson(res, 200, list);
@@ -328,20 +314,34 @@ export function prdStudioApiPlugin(): Plugin {
             const platformSpec = formatPlatformSpec(nextPlatform);
             const uiStyleSpec = formatUiStyleSpec(nextStylePresetId, nextStyleCustom);
 
-            const generated = await generateWithLlm({
-              mode,
-              projectName: project.name,
-              initialPrompt: project.initialPrompt,
-              platformSpec,
-              uiStyleSpec,
-              extraInstruction: body.extraInstruction,
-              currentPrdMarkdown: project.prdMarkdown,
-              currentPrototypeHtml: project.prototypeHtml,
-              currentModules: project.modules,
-              targetModule,
-              openAnnotations: targetAnnotations,
-              llmConfig: body.llmConfig,
-            });
+            const controller = new AbortController();
+            const onResClose = () => {
+              if (!res.writableEnded) {
+                controller.abort();
+              }
+            };
+            res.on('close', onResClose);
+
+            let generated;
+            try {
+              generated = await generateWithLlm({
+                mode,
+                projectName: project.name,
+                initialPrompt: project.initialPrompt,
+                platformSpec,
+                uiStyleSpec,
+                extraInstruction: body.extraInstruction,
+                currentPrdMarkdown: project.prdMarkdown,
+                currentPrototypeHtml: project.prototypeHtml,
+                currentModules: project.modules,
+                targetModule,
+                openAnnotations: targetAnnotations,
+                llmConfig: body.llmConfig,
+                signal: controller.signal,
+              });
+            } finally {
+              res.off('close', onResClose);
+            }
 
             const nextVersion = project.currentVersion + 1;
             const now = new Date().toISOString();
@@ -420,8 +420,10 @@ export function prdStudioApiPlugin(): Plugin {
             }
 
             if (method === 'DELETE') {
-              const dir = resolveProjectDir(projectId);
-              await fs.rm(dir, { recursive: true, force: true });
+              await enqueueProjectOp(projectId, async () => {
+                const dir = resolveProjectDir(projectId);
+                await fs.rm(dir, { recursive: true, force: true });
+              });
               sendJson(res, 200, { ok: true });
               return;
             }
@@ -429,11 +431,28 @@ export function prdStudioApiPlugin(): Plugin {
 
           next();
         } catch (err) {
+          if (err instanceof Error && err.name === 'AbortError') {
+            if (!res.writableEnded) {
+              res.statusCode = 499;
+              res.end();
+            }
+            return;
+          }
           const message = err instanceof Error ? err.message : '本地接口处理异常';
           console.error('[PRD Studio API Error]', method, urlPath, message);
           sendJson(res, 500, { error: message });
         }
       });
+}
+
+export function prdStudioApiPlugin(): Plugin {
+  return {
+    name: 'prd-studio-local-api',
+    configureServer(server) {
+      attachPrdStudioMiddlewares(server.middlewares);
+    },
+    configurePreviewServer(server) {
+      attachPrdStudioMiddlewares(server.middlewares);
     },
   };
 }

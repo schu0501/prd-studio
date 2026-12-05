@@ -1,4 +1,5 @@
 import type { AnnotationItem, DetectedDomModule, LlmConfig, ModuleCategory, ModuleSpec } from '../src/types';
+import { assertSafeHttpUrl } from './workspaceStore.ts';
 
 export type GenerateMode = 'generate' | 'regenerate' | 'patch';
 
@@ -15,6 +16,7 @@ export interface GenerateWithLlmInput {
   targetModule?: ModuleSpec;
   openAnnotations: AnnotationItem[];
   llmConfig: LlmConfig;
+  signal?: AbortSignal;
 }
 
 export interface GenerateWithLlmResult {
@@ -304,12 +306,14 @@ async function callModelRaw(
   config: LlmConfig,
   systemPrompt: string,
   userPrompt: string,
-  maxTokens = 16000
+  maxTokens = 16000,
+  signal?: AbortSignal
 ): Promise<string> {
-  const timeoutSignal = AbortSignal.timeout(180_000);
+  const timeout = AbortSignal.timeout(180_000);
+  const combinedSignal = signal ? AbortSignal.any([timeout, signal]) : timeout;
 
   if (config.provider === 'gemini') {
-    const base = (config.baseUrl || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
+    const base = assertSafeHttpUrl(config.baseUrl || 'https://generativelanguage.googleapis.com');
     const model = config.model.trim() || 'gemini-2.5-flash';
     const url = `${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
@@ -319,7 +323,7 @@ async function callModelRaw(
 
     const res = await fetch(url, {
       method: 'POST',
-      signal: timeoutSignal,
+      signal: combinedSignal,
       headers: {
         'Content-Type': 'application/json',
         'x-goog-api-key': config.apiKey.trim(),
@@ -387,7 +391,7 @@ async function callModelRaw(
     return text;
   }
 
-  const base = (config.baseUrl || 'https://api.openai.com/v1').replace(/\/$/, '');
+  const base = assertSafeHttpUrl(config.baseUrl || 'https://api.openai.com/v1');
   const url = `${base}/chat/completions`;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -398,7 +402,7 @@ async function callModelRaw(
 
   const res = await fetch(url, {
     method: 'POST',
-    signal: timeoutSignal,
+    signal: combinedSignal,
     headers,
     body: JSON.stringify({
       model: config.model.trim(),
@@ -413,7 +417,7 @@ async function callModelRaw(
 
   const data = (await res.json().catch(() => ({}))) as {
     error?: { message?: string };
-    choices?: Array<{ finish_reason?: string; message?: { content?: string } }>;
+    choices?: Array<{ finish_reason?: string; message?: { content?: string; reasoning_content?: string } }>;
   };
 
   if (!res.ok) {
@@ -424,11 +428,16 @@ async function callModelRaw(
   const text = choice?.message?.content || '';
   if (!text.trim()) {
     const finishReason = choice?.finish_reason;
+    const hasReasoningOnly = Boolean(choice?.message?.reasoning_content?.trim());
     console.error('[PRD Studio LLM Empty]', {
       provider: config.provider,
       model: config.model.trim(),
       finishReason,
+      hasReasoningOnly,
     });
+    if (hasReasoningOnly) {
+      throw new Error('模型思考过程耗尽输出额度（未返回最终正文），建议更换非思考模型或精简指令。');
+    }
     throw new Error(
       `模型返回内容为空${finishReason ? `（finish_reason=${finishReason}）` : ''}，请检查 Base URL 与模型名称是否正确。`
     );
@@ -443,7 +452,7 @@ export async function generateWithLlm(input: GenerateWithLlmInput): Promise<Gene
 
   if (input.mode === 'patch') {
     const patchPrompt = buildPatchUserPrompt(input);
-    const rawPatchText = await callModelRaw(input.llmConfig, PATCH_SYSTEM_PROMPT, patchPrompt, 16384);
+    const rawPatchText = await callModelRaw(input.llmConfig, PATCH_SYSTEM_PROMPT, patchPrompt, 16384, input.signal);
     const summary = extractTag(rawPatchText, 'SUMMARY') || '已完成局部原型与 PRD 更新。';
     const htmlPatchRaw = extractTag(rawPatchText, 'HTML_PATCH') || rawPatchText;
     const prdPatchRaw = extractTag(rawPatchText, 'PRD_PATCH') || '';
@@ -496,12 +505,18 @@ export async function generateWithLlm(input: GenerateWithLlmInput): Promise<Gene
       reason: 'HTML patch did not match current source, falling back to full regenerate',
     });
     const fallbackInput: GenerateWithLlmInput = { ...input, mode: 'regenerate' };
-    const rawFullText = await callModelRaw(input.llmConfig, SYSTEM_PROMPT, buildUserPrompt(fallbackInput), 32768);
+    const rawFullText = await callModelRaw(
+      input.llmConfig,
+      SYSTEM_PROMPT,
+      buildUserPrompt(fallbackInput),
+      32768,
+      input.signal
+    );
     return parseLlmOutput(rawFullText, input.currentPrdMarkdown, 'regenerate', input.currentModules);
   }
 
   const userPrompt = buildUserPrompt(input);
-  const rawText = await callModelRaw(input.llmConfig, SYSTEM_PROMPT, userPrompt, 32768);
+  const rawText = await callModelRaw(input.llmConfig, SYSTEM_PROMPT, userPrompt, 32768, input.signal);
   return parseLlmOutput(rawText, input.currentPrdMarkdown, input.mode, input.currentModules);
 }
 
@@ -574,7 +589,7 @@ export async function fetchAvailableModels(config: LlmConfig): Promise<string[]>
   const timeoutSignal = AbortSignal.timeout(20_000);
 
   if (config.provider === 'gemini') {
-    const base = (config.baseUrl || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
+    const base = assertSafeHttpUrl(config.baseUrl || 'https://generativelanguage.googleapis.com');
     if (!config.apiKey.trim()) {
       throw new Error('拉取 Gemini 模型列表需要先填写 API Key。');
     }
@@ -599,7 +614,7 @@ export async function fetchAvailableModels(config: LlmConfig): Promise<string[]>
     return Array.from(new Set(names)).sort();
   }
 
-  const base = (config.baseUrl || 'https://api.openai.com/v1').replace(/\/$/, '');
+  const base = assertSafeHttpUrl(config.baseUrl || 'https://api.openai.com/v1');
   const headers: Record<string, string> = {};
   if (config.apiKey.trim()) {
     headers.Authorization = `Bearer ${config.apiKey.trim()}`;

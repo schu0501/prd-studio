@@ -405,7 +405,7 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
 const CDN_TAILWIND_RE =
   /<script[^>]*src=["']https?:\/\/(?:cdn\.tailwindcss\.com|unpkg\.com\/@tailwindcss\/browser[^"']*|cdn\.jsdelivr\.net\/npm\/@tailwindcss\/browser[^"']*)["'][^>]*>\s*<\/script>/gi;
 
-function ensureLocalTailwindAndBaseCss(html: string): string {
+export function ensureLocalTailwindAndBaseCss(html: string): string {
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin

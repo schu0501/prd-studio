@@ -4,26 +4,14 @@ import {
   ChevronDown,
   ChevronUp,
   Cpu,
-  Eye,
-  EyeOff,
-  FileText,
-  History,
   Layers,
   Loader2,
-  Monitor,
-  MousePointerClick,
   Palette,
-  PanelLeftClose,
-  PanelLeftOpen,
-  PanelRightClose,
-  PanelRightOpen,
   Plus,
   Save,
-  Send,
   Settings,
-  Smartphone,
   Sparkles,
-  Tablet,
+  Square,
   Trash2,
   Wand2,
   Zap,
@@ -33,6 +21,7 @@ import { ExportAgentView } from './components/ExportAgentView';
 import { ModuleSpecPanel } from './components/ModuleSpecPanel';
 import { NewProjectModal } from './components/NewProjectModal';
 import { SettingsModal } from './components/SettingsModal';
+import { WorkspaceHeader, type MainTab, type ViewportSize } from './components/WorkspaceHeader';
 import type {
   AnnotationIntent,
   AnnotationItem,
@@ -57,9 +46,7 @@ import {
 } from './utils/platformPresets';
 import { DEFAULT_UI_STYLE_PRESET_ID, UI_STYLE_PRESETS } from './utils/uiStylePresets';
 
-type MainTab = 'prototype' | 'prd' | 'export';
 type RightPanelTab = 'annotations' | 'modules';
-type ViewportSize = 'desktop' | 'tablet' | 'mobile';
 
 const VIEWPORT_WIDTH: Record<ViewportSize, string> = {
   desktop: 'w-full',
@@ -110,6 +97,7 @@ export default function App() {
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const pendingPreviewSelectorRef = useRef<string | null>(null);
+  const generateAbortRef = useRef<AbortController | null>(null);
   const llmReady = isLlmReady(llmConfig);
 
   const showToast = useCallback((type: 'info' | 'success' | 'error', text: string) => {
@@ -217,6 +205,7 @@ export default function App() {
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (event.source !== iframeRef.current?.contentWindow) return;
       const msg = event.data as { type?: string; payload?: unknown } | null;
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'IFRAME_READY') {
@@ -307,11 +296,15 @@ export default function App() {
       return;
     }
 
+    const controller = new AbortController();
+    generateAbortRef.current?.abort();
+    generateAbortRef.current = controller;
     setGenerating(true);
     setBanner(null);
     try {
       const res = await fetch('/api/llm/generate', {
         method: 'POST',
+        signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           projectId,
@@ -349,10 +342,21 @@ export default function App() {
         `${modeTag} v${data.project.currentVersion}：${data.summary || '更新成功'}${warningSuffix}`
       );
     } catch (err) {
-      showToast('error', err instanceof Error ? err.message : 'AI 生成失败');
+      if (err instanceof Error && err.name === 'AbortError') {
+        showToast('info', '已取消本次 AI 生成');
+      } else {
+        showToast('error', err instanceof Error ? err.message : 'AI 生成失败');
+      }
     } finally {
+      if (generateAbortRef.current === controller) {
+        generateAbortRef.current = null;
+      }
       setGenerating(false);
     }
+  };
+
+  const handleCancelGenerate = () => {
+    generateAbortRef.current?.abort();
   };
 
   const handleCreateProject = async (payload: {
@@ -669,152 +673,29 @@ export default function App() {
 
       {/* 中栏：交互画布 / PRD 编辑器 / 导出给 Agent */}
       <main className="flex min-w-0 flex-1 flex-col bg-slate-950">
-        {/* 顶部工具栏 */}
-        <header className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-800 bg-slate-900 px-3.5 py-2.5">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              title={leftOpen ? '收起左侧项目栏' : '展开左侧项目栏'}
-              onClick={() => setLeftOpen((prev) => !prev)}
-              className="rounded-lg border border-slate-800 bg-slate-950 p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
-            >
-              {leftOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
-            </button>
-
-            <div className="inline-flex rounded-xl border border-slate-800 bg-slate-950 p-0.5">
-              <button
-                type="button"
-                onClick={() => setMainTab('prototype')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  mainTab === 'prototype'
-                    ? 'bg-slate-800 text-slate-100 shadow-xs'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <MousePointerClick className="h-3.5 w-3.5" />
-                交互原型
-              </button>
-              <button
-                type="button"
-                onClick={() => setMainTab('prd')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  mainTab === 'prd'
-                    ? 'bg-slate-800 text-slate-100 shadow-xs'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <FileText className="h-3.5 w-3.5" />
-                PRD 文档
-              </button>
-              <button
-                type="button"
-                onClick={() => setMainTab('export')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  mainTab === 'export'
-                    ? 'bg-slate-800 text-slate-100 shadow-xs'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Send className="h-3.5 w-3.5" />
-                导出给 Agent
-              </button>
-            </div>
-
-            {activeProject && (
-              <div className="hidden items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 text-xs text-slate-300 sm:inline-flex">
-                <History className="h-3.5 w-3.5 text-slate-500" />
-                <select
-                  value={previewVersion ?? activeProject.currentVersion}
-                  onChange={(e) => {
-                    const v = Number(e.target.value);
-                    setPreviewVersion(v === activeProject.currentVersion ? null : v);
-                  }}
-                  className="bg-transparent text-xs font-medium text-slate-200 outline-none"
-                >
-                  {[...activeProject.versions].reverse().map((snap) => (
-                    <option key={snap.version} value={snap.version} className="bg-slate-900 text-slate-100">
-                      v{snap.version} {snap.version === activeProject.currentVersion ? '(当前)' : '(历史)'}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {mainTab === 'prototype' && (
-              <>
-                <button
-                  type="button"
-                  title={showPins ? '隐藏画布图钉（方便无遮挡试用交互）' : '显示画布图钉'}
-                  onClick={() => setShowPins((prev) => !prev)}
-                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-                    showPins
-                      ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                      : 'border-slate-800 bg-slate-950 text-slate-500 hover:text-slate-300'
-                  }`}
-                >
-                  {showPins ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                  <span className="hidden md:inline">{showPins ? '图钉' : '已隐藏'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={previewVersion !== null}
-                  onClick={() => {
-                    setAnnotateMode((prev) => {
-                      const next = !prev;
-                      if (next) setShowPins(true);
-                      return next;
-                    });
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
-                    annotateMode
-                      ? 'border-indigo-500 bg-indigo-600 text-white shadow-xs'
-                      : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                  }`}
-                >
-                  <MousePointerClick className="h-3.5 w-3.5" />
-                  {annotateMode ? '标注中（点击元素打标）' : '开启标注'}
-                </button>
-
-                <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-0.5">
-                  {(
-                    [
-                      { id: 'desktop', icon: Monitor, label: '桌面' },
-                      { id: 'tablet', icon: Tablet, label: '平板' },
-                      { id: 'mobile', icon: Smartphone, label: '手机' },
-                    ] as const
-                  ).map((vp) => {
-                    const Icon = vp.icon;
-                    return (
-                      <button
-                        key={vp.id}
-                        type="button"
-                        title={vp.label}
-                        onClick={() => setViewport(vp.id)}
-                        className={`rounded-md p-1.5 transition ${
-                          viewport === vp.id ? 'bg-slate-800 text-slate-100 shadow-xs' : 'text-slate-500 hover:text-slate-300'
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5" />
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-
-            <button
-              type="button"
-              title={rightOpen ? '收起右侧标注面板' : '展开右侧标注面板'}
-              onClick={() => setRightOpen((prev) => !prev)}
-              className="rounded-lg border border-slate-800 bg-slate-950 p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
-            >
-              {rightOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
-            </button>
-          </div>
-        </header>
+        <WorkspaceHeader
+          leftOpen={leftOpen}
+          rightOpen={rightOpen}
+          mainTab={mainTab}
+          activeProject={activeProject}
+          previewVersion={previewVersion}
+          showPins={showPins}
+          annotateMode={annotateMode}
+          viewport={viewport}
+          onToggleLeft={() => setLeftOpen((prev) => !prev)}
+          onToggleRight={() => setRightOpen((prev) => !prev)}
+          onChangeMainTab={setMainTab}
+          onChangePreviewVersion={setPreviewVersion}
+          onToggleShowPins={() => setShowPins((prev) => !prev)}
+          onToggleAnnotateMode={() => {
+            setAnnotateMode((prev) => {
+              const next = !prev;
+              if (next) setShowPins(true);
+              return next;
+            });
+          }}
+          onChangeViewport={setViewport}
+        />
 
         {/* 状态通知条 */}
         {banner && (
@@ -884,6 +765,7 @@ export default function App() {
                   </div>
                 )}
                 <iframe
+                  key={activeProject.id}
                   ref={iframeRef}
                   title={activeProject.name}
                   sandbox="allow-scripts allow-forms allow-modals"
@@ -1188,29 +1070,35 @@ export default function App() {
             <div className="border-t border-slate-800 bg-slate-950/70 p-3.5">
               <div className="mb-2 truncate text-[11px] text-slate-400">{effectiveScopeText}</div>
 
-              {hasInteractivePrototype ? (
+              {generating ? (
+                <div className="flex items-center gap-2">
+                  <div className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600/85 px-3 py-2.5 text-xs font-semibold text-white">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    AI 正在生成（{elapsedSec}s）...
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCancelGenerate}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-rose-500/50 bg-rose-500/15 px-3 py-2.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                    停止
+                  </button>
+                </div>
+              ) : hasInteractivePrototype ? (
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={!activeProject || generating || !canRunPatch}
+                    disabled={!activeProject || !canRunPatch}
                     onClick={() => activeProject && handleRunGenerate(activeProject.id, 'patch')}
                     className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
                   >
-                    {generating ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        重绘中（{elapsedSec}s）...
-                      </>
-                    ) : (
-                      <>
-                        <Zap className="h-3.5 w-3.5" />
-                        局部修改（快）
-                      </>
-                    )}
+                    <Zap className="h-3.5 w-3.5" />
+                    局部修改（快）
                   </button>
                   <button
                     type="button"
-                    disabled={!activeProject || generating}
+                    disabled={!activeProject}
                     onClick={() => activeProject && handleRunGenerate(activeProject.id, 'regenerate')}
                     title="切换目标平台、UI 视觉风格或大幅重构时使用"
                     className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
@@ -1222,21 +1110,12 @@ export default function App() {
               ) : (
                 <button
                   type="button"
-                  disabled={!activeProject || generating}
+                  disabled={!activeProject}
                   onClick={() => activeProject && handleRunGenerate(activeProject.id, 'generate')}
                   className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500 disabled:opacity-50"
                 >
-                  {generating ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      正在生成初版（{elapsedSec}s）...
-                    </>
-                  ) : (
-                    <>
-                      <Wand2 className="h-4 w-4" />
-                      生成初版原型与 PRD
-                    </>
-                  )}
+                  <Wand2 className="h-4 w-4" />
+                  生成初版原型与 PRD
                 </button>
               )}
             </div>
