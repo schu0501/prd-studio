@@ -1,7 +1,9 @@
-import { useState } from 'react';
-import { CheckCircle2, Loader2, PlugZap, X, AlertCircle } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { CheckCircle2, Loader2, PlugZap, RefreshCw, X, AlertCircle } from 'lucide-react';
 import type { LlmConfig } from '../types';
 import { LLM_PRESETS } from '../utils/llmPresets';
+
+const CUSTOM_MODEL_OPTION = '__custom__';
 
 interface SettingsModalProps {
   initialConfig: LlmConfig;
@@ -14,12 +16,27 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
+  const [fetchedModels, setFetchedModels] = useState<string[]>([]);
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [fetchMsg, setFetchMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [customMode, setCustomMode] = useState<boolean>(() => {
+    const preset = LLM_PRESETS.find((p) => p.id === initialConfig.presetId);
+    return !preset || !preset.suggestedModels.includes(initialConfig.model);
+  });
+
   const selectedPreset = LLM_PRESETS.find((p) => p.id === config.presetId) ?? LLM_PRESETS[0];
+
+  const modelOptions = useMemo(() => {
+    return fetchedModels.length > 0 ? fetchedModels : selectedPreset.suggestedModels;
+  }, [fetchedModels, selectedPreset]);
 
   const handleSelectPreset = (presetId: string) => {
     const preset = LLM_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
     setTestResult(null);
+    setFetchedModels([]);
+    setFetchMsg(null);
+    setCustomMode(false);
     setConfig((prev) => ({
       ...prev,
       presetId: preset.id,
@@ -27,6 +44,37 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
       baseUrl: preset.defaultBaseUrl,
       model: preset.defaultModel,
     }));
+  };
+
+  const handleFetchModels = async () => {
+    setLoadingModels(true);
+    setFetchMsg(null);
+    try {
+      const res = await fetch('/api/llm/models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ llmConfig: config }),
+      });
+      const data = (await res.json()) as { models?: string[]; error?: string };
+      if (!res.ok || !data.models) {
+        throw new Error(data.error || '拉取模型列表失败');
+      }
+      setFetchedModels(data.models);
+      setFetchMsg({ ok: true, text: `已从接口拉取 ${data.models.length} 个可用模型` });
+      if (data.models.includes(config.model)) {
+        setCustomMode(false);
+      } else if (!config.model.trim() && data.models[0]) {
+        setConfig((prev) => ({ ...prev, model: data.models![0] }));
+        setCustomMode(false);
+      }
+    } catch (err) {
+      setFetchMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : '拉取模型列表失败',
+      });
+    } finally {
+      setLoadingModels(false);
+    }
   };
 
   const handleTest = async () => {
@@ -118,14 +166,55 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700">模型名称（Model）*</label>
-            <input
-              type="text"
-              value={config.model}
-              onChange={(e) => setConfig((prev) => ({ ...prev, model: e.target.value }))}
-              placeholder="例如：gemini-2.5-flash / deepseek-chat / gpt-4o"
-              className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-500"
-            />
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold text-slate-700">模型名称（Model）*</label>
+              <button
+                type="button"
+                onClick={handleFetchModels}
+                disabled={loadingModels}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-indigo-600 hover:bg-indigo-50 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3 w-3 ${loadingModels ? 'animate-spin' : ''}`} />
+                {loadingModels ? '拉取中...' : '拉取可用模型'}
+              </button>
+            </div>
+
+            <select
+              value={!customMode && modelOptions.includes(config.model) ? config.model : CUSTOM_MODEL_OPTION}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val === CUSTOM_MODEL_OPTION) {
+                  setCustomMode(true);
+                } else {
+                  setCustomMode(false);
+                  setConfig((prev) => ({ ...prev, model: val }));
+                }
+              }}
+              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-900 outline-none focus:border-indigo-500"
+            >
+              {modelOptions.map((modelName) => (
+                <option key={modelName} value={modelName}>
+                  {modelName}
+                </option>
+              ))}
+              <option value={CUSTOM_MODEL_OPTION}>✏️ 手动输入其他模型名...</option>
+            </select>
+
+            {(customMode || !modelOptions.includes(config.model)) && (
+              <input
+                type="text"
+                value={config.model}
+                onChange={(e) => setConfig((prev) => ({ ...prev, model: e.target.value }))}
+                placeholder="输入任意自定义模型名，例如：gemini-2.5-pro"
+                className="mt-2 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-500"
+              />
+            )}
+
+            {fetchMsg && (
+              <p className={`mt-1 text-[11px] ${fetchMsg.ok ? 'text-emerald-600' : 'text-rose-600'}`}>
+                {fetchMsg.text}
+              </p>
+            )}
           </div>
 
           {testResult && (

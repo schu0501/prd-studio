@@ -229,3 +229,64 @@ export async function testLlmConnection(config: LlmConfig): Promise<{ ok: boolea
   const reply = await callModelRaw(config, '你是一个连通性测试助手。', '请只回复 OK 两个字母。', 32);
   return { ok: true, reply: reply.trim().slice(0, 80) };
 }
+
+export async function fetchAvailableModels(config: LlmConfig): Promise<string[]> {
+  const timeoutSignal = AbortSignal.timeout(20_000);
+
+  if (config.provider === 'gemini') {
+    const base = (config.baseUrl || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
+    if (!config.apiKey.trim()) {
+      throw new Error('拉取 Gemini 模型列表需要先填写 API Key。');
+    }
+    const res = await fetch(`${base}/v1beta/models?pageSize=100`, {
+      method: 'GET',
+      signal: timeoutSignal,
+      headers: {
+        'x-goog-api-key': config.apiKey.trim(),
+      },
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: { message?: string };
+      models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+    };
+    if (!res.ok) {
+      throw new Error(data.error?.message || `拉取模型列表失败（HTTP ${res.status}）`);
+    }
+    const names = (data.models || [])
+      .filter((m) => !m.supportedGenerationMethods || m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => (m.name || '').replace(/^models\//, '').trim())
+      .filter(Boolean);
+    return Array.from(new Set(names)).sort();
+  }
+
+  const base = (config.baseUrl || 'https://api.openai.com/v1').replace(/\/$/, '');
+  const headers: Record<string, string> = {};
+  if (config.apiKey.trim()) {
+    headers.Authorization = `Bearer ${config.apiKey.trim()}`;
+  }
+  const res = await fetch(`${base}/models`, {
+    method: 'GET',
+    signal: timeoutSignal,
+    headers,
+  });
+  const data = (await res.json().catch(() => ({}))) as {
+    error?: { message?: string };
+    data?: Array<{ id?: string }>;
+    models?: Array<{ name?: string; id?: string }>;
+  };
+  if (!res.ok) {
+    throw new Error(data.error?.message || `拉取模型列表失败（HTTP ${res.status}）`);
+  }
+
+  const ids = [
+    ...(data.data || []).map((item) => item.id || ''),
+    ...(data.models || []).map((item) => item.id || item.name || ''),
+  ]
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (ids.length === 0) {
+    throw new Error('接口未返回可用模型列表，可继续使用推荐列表或手动输入。');
+  }
+  return Array.from(new Set(ids)).sort();
+}

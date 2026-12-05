@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 import type { LlmConfig, PrdProject, PrdProjectSummary } from '../src/types';
-import { generateWithLlm, testLlmConnection } from './llmClient';
+import { fetchAvailableModels, generateWithLlm, testLlmConnection } from './llmClient';
 import { createSampleProject, createStarterPrdMarkdown, createStarterPrototypeHtml } from './sampleProject';
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
@@ -206,6 +206,17 @@ export function prdStudioApiPlugin(): Plugin {
             }
             const result = await testLlmConnection(body.llmConfig);
             sendJson(res, 200, result);
+            return;
+          }
+
+          if (method === 'POST' && urlPath === '/llm/models') {
+            const body = await readJsonBody<{ llmConfig?: LlmConfig }>(req);
+            if (!body.llmConfig) {
+              sendJson(res, 400, { error: '缺少 llmConfig 参数。' });
+              return;
+            }
+            const models = await fetchAvailableModels(body.llmConfig);
+            sendJson(res, 200, { models });
             return;
           }
 
