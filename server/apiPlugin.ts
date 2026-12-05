@@ -2,7 +2,8 @@ import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Plugin } from 'vite';
-import type { LlmConfig, PrdProject, PrdProjectSummary } from '../src/types';
+import type { LlmConfig, PrdProject, PrdProjectSummary, TargetPlatformId } from '../src/types';
+import { DEFAULT_TARGET_PLATFORM_ID, formatPlatformSpec } from '../src/utils/platformPresets';
 import { DEFAULT_UI_STYLE_PRESET_ID, formatUiStyleSpec } from '../src/utils/uiStylePresets';
 import { fetchAvailableModels, generateWithLlm, testLlmConnection } from './llmClient';
 import { createSampleProject, createStarterPrdMarkdown, createStarterPrototypeHtml } from './sampleProject';
@@ -164,6 +165,7 @@ export function prdStudioApiPlugin(): Plugin {
             const body = await readJsonBody<{
               name?: string;
               initialPrompt?: string;
+              targetPlatform?: TargetPlatformId;
               uiStylePresetId?: string;
               uiStyleCustom?: string;
             }>(req);
@@ -173,6 +175,7 @@ export function prdStudioApiPlugin(): Plugin {
               return;
             }
             const initialPrompt = (body.initialPrompt || '').trim();
+            const targetPlatform = body.targetPlatform || DEFAULT_TARGET_PLATFORM_ID;
             const uiStylePresetId = body.uiStylePresetId || DEFAULT_UI_STYLE_PRESET_ID;
             const uiStyleCustom = (body.uiStyleCustom || '').trim();
             const id = slugifyProjectName(name);
@@ -184,6 +187,7 @@ export function prdStudioApiPlugin(): Plugin {
               id,
               name,
               initialPrompt,
+              targetPlatform,
               uiStylePresetId,
               uiStyleCustom,
               currentVersion: 1,
@@ -236,6 +240,7 @@ export function prdStudioApiPlugin(): Plugin {
               mode?: 'generate' | 'regenerate' | 'patch';
               extraInstruction?: string;
               targetAnnotationIds?: string[];
+              targetPlatform?: TargetPlatformId;
               uiStylePresetId?: string;
               uiStyleCustom?: string;
               llmConfig?: LlmConfig;
@@ -257,14 +262,17 @@ export function prdStudioApiPlugin(): Plugin {
               : allOpenAnnotations;
 
             const mode = body.mode || (targetAnnotations.length > 0 ? 'patch' : 'generate');
+            const nextPlatform = body.targetPlatform ?? project.targetPlatform ?? DEFAULT_TARGET_PLATFORM_ID;
             const nextStylePresetId = body.uiStylePresetId ?? project.uiStylePresetId ?? DEFAULT_UI_STYLE_PRESET_ID;
             const nextStyleCustom = body.uiStyleCustom ?? project.uiStyleCustom ?? '';
+            const platformSpec = formatPlatformSpec(nextPlatform);
             const uiStyleSpec = formatUiStyleSpec(nextStylePresetId, nextStyleCustom);
 
             const generated = await generateWithLlm({
               mode,
               projectName: project.name,
               initialPrompt: project.initialPrompt,
+              platformSpec,
               uiStyleSpec,
               extraInstruction: body.extraInstruction,
               currentPrdMarkdown: project.prdMarkdown,
@@ -286,6 +294,7 @@ export function prdStudioApiPlugin(): Plugin {
 
             const updatedProject: PrdProject = {
               ...project,
+              targetPlatform: nextPlatform,
               uiStylePresetId: nextStylePresetId,
               uiStyleCustom: nextStyleCustom,
               currentVersion: nextVersion,

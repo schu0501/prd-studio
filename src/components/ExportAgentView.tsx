@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, Copy, Download, FolderOpen, Terminal } from 'lucide-react';
 import type { PrdProject } from '../types';
+import { getPlatformPreset } from '../utils/platformPresets';
 
 interface ExportAgentViewProps {
   project: PrdProject;
@@ -21,9 +22,11 @@ export function ExportAgentView({ project }: ExportAgentViewProps) {
 
   const dirPath = project.workspacePath || `workspace/${project.id}`;
   const openCount = project.annotations.filter((a) => a.status === 'open').length;
+  const platformName = getPlatformPreset(project.targetPlatform).name;
 
   const agentPrompt = [
     `请根据以下本地可视化 PRD 与交互原型进行系统设计并开发前后端代码：`,
+    `- 目标平台：${platformName}`,
     `- 项目目录：${dirPath}`,
     `- PRD 文档：${dirPath}\\PRD.md（当前版本 v${project.currentVersion}，含 ${openCount} 条未处理画布标注）`,
     `- 可交互原型：${dirPath}\\prototype.html`,

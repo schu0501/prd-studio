@@ -1,12 +1,23 @@
 import { useState } from 'react';
-import { Palette, Sparkles, X } from 'lucide-react';
+import { Globe, Laptop, MessageCircle, Monitor, Palette, Smartphone, Sparkles, X } from 'lucide-react';
+import type { TargetPlatformId } from '../types';
+import { DEFAULT_TARGET_PLATFORM_ID, TARGET_PLATFORM_PRESETS } from '../utils/platformPresets';
 import { DEFAULT_UI_STYLE_PRESET_ID, UI_STYLE_PRESETS } from '../utils/uiStylePresets';
+
+const PLATFORM_ICON: Record<TargetPlatformId, typeof Globe> = {
+  web: Globe,
+  'mobile-app': Smartphone,
+  miniprogram: MessageCircle,
+  'desktop-win': Monitor,
+  'desktop-mac': Laptop,
+};
 
 interface NewProjectModalProps {
   llmReady: boolean;
   onCreate: (payload: {
     name: string;
     initialPrompt: string;
+    targetPlatform: TargetPlatformId;
     uiStylePresetId: string;
     uiStyleCustom: string;
     generateNow: boolean;
@@ -18,6 +29,7 @@ interface NewProjectModalProps {
 export function NewProjectModal({ llmReady, onCreate, onOpenSettings, onClose }: NewProjectModalProps) {
   const [name, setName] = useState('');
   const [initialPrompt, setInitialPrompt] = useState('');
+  const [targetPlatform, setTargetPlatform] = useState<TargetPlatformId>(DEFAULT_TARGET_PLATFORM_ID);
   const [uiStylePresetId, setUiStylePresetId] = useState(DEFAULT_UI_STYLE_PRESET_ID);
   const [uiStyleCustom, setUiStyleCustom] = useState('');
   const [generateNow, setGenerateNow] = useState(llmReady);
@@ -32,6 +44,7 @@ export function NewProjectModal({ llmReady, onCreate, onOpenSettings, onClose }:
     onCreate({
       name: name.trim(),
       initialPrompt: initialPrompt.trim(),
+      targetPlatform,
       uiStylePresetId,
       uiStyleCustom: uiStyleCustom.trim(),
       generateNow: generateNow && llmReady,
@@ -79,6 +92,34 @@ export function NewProjectModal({ llmReady, onCreate, onOpenSettings, onClose }:
               placeholder="说明核心角色、主要页面、关键操作与校验规则，例如：面向运营的售后工单系统，包含总览看板、工单筛选列表、指派与驳回弹窗..."
               className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
             />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-300">目标运行平台</label>
+            <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {TARGET_PLATFORM_PRESETS.map((plat) => {
+                const Icon = PLATFORM_ICON[plat.id];
+                const selected = targetPlatform === plat.id;
+                return (
+                  <button
+                    key={plat.id}
+                    type="button"
+                    onClick={() => setTargetPlatform(plat.id)}
+                    className={`rounded-xl border p-2.5 text-left transition ${
+                      selected
+                        ? 'border-indigo-500 bg-indigo-500/15 ring-1 ring-indigo-500'
+                        : 'border-slate-800 bg-slate-950/70 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                      <Icon className="h-3.5 w-3.5 text-indigo-400" />
+                      {plat.name}
+                    </div>
+                    <div className="mt-1 line-clamp-1 text-[10px] text-slate-400">{plat.tagline}</div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div>

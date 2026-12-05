@@ -32,6 +32,7 @@ import type {
   LlmConfig,
   PrdProject,
   PrdProjectSummary,
+  TargetPlatformId,
 } from './types';
 import {
   injectAnnotationBridge,
@@ -39,6 +40,11 @@ import {
   type PickedElementPayload,
 } from './utils/iframeBridge';
 import { isLlmReady, loadLlmConfig, saveLlmConfig } from './utils/llmPresets';
+import {
+  DEFAULT_TARGET_PLATFORM_ID,
+  TARGET_PLATFORM_PRESETS,
+  getPlatformPreset,
+} from './utils/platformPresets';
 import { DEFAULT_UI_STYLE_PRESET_ID, UI_STYLE_PRESETS } from './utils/uiStylePresets';
 
 type MainTab = 'prototype' | 'prd' | 'export';
@@ -71,6 +77,7 @@ export default function App() {
   const [savingPrd, setSavingPrd] = useState(false);
 
   const [extraPrompt, setExtraPrompt] = useState('');
+  const [targetPlatform, setTargetPlatform] = useState<TargetPlatformId>(DEFAULT_TARGET_PLATFORM_ID);
   const [uiStylePresetId, setUiStylePresetId] = useState(DEFAULT_UI_STYLE_PRESET_ID);
   const [uiStyleCustom, setUiStyleCustom] = useState('');
   const [generating, setGenerating] = useState(false);
@@ -122,9 +129,17 @@ export default function App() {
 
   useEffect(() => {
     if (!activeProject) return;
+    const plat = activeProject.targetPlatform || DEFAULT_TARGET_PLATFORM_ID;
+    setTargetPlatform(plat);
+    setViewport(getPlatformPreset(plat).defaultViewport);
     setUiStylePresetId(activeProject.uiStylePresetId || DEFAULT_UI_STYLE_PRESET_ID);
     setUiStyleCustom(activeProject.uiStyleCustom || '');
-  }, [activeProject?.id, activeProject?.uiStylePresetId, activeProject?.uiStyleCustom]);
+  }, [
+    activeProject?.id,
+    activeProject?.targetPlatform,
+    activeProject?.uiStylePresetId,
+    activeProject?.uiStyleCustom,
+  ]);
 
   useEffect(() => {
     if (!generating) {
@@ -224,7 +239,7 @@ export default function App() {
     projectId: string,
     mode: 'generate' | 'regenerate' | 'patch',
     instruction?: string,
-    styleOverride?: { presetId: string; custom: string },
+    styleOverride?: { presetId: string; custom: string; platform?: TargetPlatformId },
     targetAnnotationIds?: string[]
   ) => {
     if (!llmReady) {
@@ -244,6 +259,7 @@ export default function App() {
           mode,
           extraInstruction: instruction ?? extraPrompt,
           targetAnnotationIds,
+          targetPlatform: styleOverride?.platform ?? targetPlatform,
           uiStylePresetId: styleOverride?.presetId ?? uiStylePresetId,
           uiStyleCustom: styleOverride?.custom ?? uiStyleCustom,
           llmConfig,
@@ -277,6 +293,7 @@ export default function App() {
   const handleCreateProject = async (payload: {
     name: string;
     initialPrompt: string;
+    targetPlatform: TargetPlatformId;
     uiStylePresetId: string;
     uiStyleCustom: string;
     generateNow: boolean;
@@ -289,6 +306,7 @@ export default function App() {
         body: JSON.stringify({
           name: payload.name,
           initialPrompt: payload.initialPrompt,
+          targetPlatform: payload.targetPlatform,
           uiStylePresetId: payload.uiStylePresetId,
           uiStyleCustom: payload.uiStyleCustom,
         }),
@@ -305,6 +323,7 @@ export default function App() {
 
       if (payload.generateNow) {
         await handleRunGenerate(data.project.id, 'generate', payload.initialPrompt, {
+          platform: payload.targetPlatform,
           presetId: payload.uiStylePresetId,
           custom: payload.uiStyleCustom,
         });
@@ -658,16 +677,30 @@ export default function App() {
                 </div>
               )}
               <div
-                className={`${VIEWPORT_WIDTH[viewport]} flex-1 overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 shadow-2xl shadow-black/40 transition-all`}
+                className={`${VIEWPORT_WIDTH[viewport]} flex flex-1 flex-col overflow-hidden transition-all ${
+                  viewport === 'mobile'
+                    ? 'rounded-[36px] border-[8px] border-slate-800 bg-slate-950 shadow-2xl shadow-black/60'
+                    : 'rounded-2xl border border-slate-800 bg-slate-950 shadow-2xl shadow-black/40'
+                }`}
               >
+                {viewport === 'mobile' && (
+                  <div className="flex h-6 shrink-0 items-center justify-center bg-slate-900/95">
+                    <div className="h-2.5 w-20 rounded-full bg-slate-800" />
+                  </div>
+                )}
                 <iframe
                   ref={iframeRef}
                   title={activeProject.name}
                   sandbox="allow-scripts allow-forms allow-modals"
                   srcDoc={bridgedHtml}
                   onLoad={syncIframeState}
-                  className="h-full w-full border-0"
+                  className="min-h-0 w-full flex-1 border-0"
                 />
+                {viewport === 'mobile' && (
+                  <div className="flex h-4 shrink-0 items-center justify-center bg-slate-900/95">
+                    <div className="h-1 w-24 rounded-full bg-slate-700" />
+                  </div>
+                )}
               </div>
             </div>
           ) : mainTab === 'prd' ? (
@@ -717,42 +750,63 @@ export default function App() {
             )}
           </div>
 
-          <div className="mt-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1 text-[11px] font-semibold text-slate-300">
-                <Palette className="h-3.5 w-3.5 text-indigo-400" />
-                UI 视觉风格
-              </span>
-              <div className="flex items-center gap-1">
-                {(UI_STYLE_PRESETS.find((p) => p.id === uiStylePresetId) ?? UI_STYLE_PRESETS[0]).swatches.map(
-                  (hex) => (
-                    <span
-                      key={hex}
-                      className="h-2.5 w-2.5 rounded-full border border-slate-600"
-                      style={{ backgroundColor: hex }}
-                    />
-                  )
-                )}
-              </div>
+          <div className="mt-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 space-y-2">
+            <div>
+              <span className="text-[11px] font-semibold text-slate-300">目标运行平台</span>
+              <select
+                value={targetPlatform}
+                onChange={(e) => {
+                  const nextPlat = e.target.value as TargetPlatformId;
+                  setTargetPlatform(nextPlat);
+                  setViewport(getPlatformPreset(nextPlat).defaultViewport);
+                }}
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-100 outline-none focus:border-indigo-500"
+              >
+                {TARGET_PLATFORM_PRESETS.map((plat) => (
+                  <option key={plat.id} value={plat.id} className="bg-slate-900 text-slate-100">
+                    {plat.name}（{plat.tagline}）
+                  </option>
+                ))}
+              </select>
             </div>
-            <select
-              value={uiStylePresetId}
-              onChange={(e) => setUiStylePresetId(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-100 outline-none focus:border-indigo-500"
-            >
-              {UI_STYLE_PRESETS.map((preset) => (
-                <option key={preset.id} value={preset.id} className="bg-slate-900 text-slate-100">
-                  {preset.name}（{preset.tagline}）
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              value={uiStyleCustom}
-              onChange={(e) => setUiStyleCustom(e.target.value)}
-              placeholder="可选：补充配色/字体/参考风格，切换后点下方生成即可换肤"
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
-            />
+
+            <div className="border-t border-slate-800/80 pt-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1 text-[11px] font-semibold text-slate-300">
+                  <Palette className="h-3.5 w-3.5 text-indigo-400" />
+                  UI 视觉风格
+                </span>
+                <div className="flex items-center gap-1">
+                  {(UI_STYLE_PRESETS.find((p) => p.id === uiStylePresetId) ?? UI_STYLE_PRESETS[0]).swatches.map(
+                    (hex) => (
+                      <span
+                        key={hex}
+                        className="h-2.5 w-2.5 rounded-full border border-slate-600"
+                        style={{ backgroundColor: hex }}
+                      />
+                    )
+                  )}
+                </div>
+              </div>
+              <select
+                value={uiStylePresetId}
+                onChange={(e) => setUiStylePresetId(e.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-100 outline-none focus:border-indigo-500"
+              >
+                {UI_STYLE_PRESETS.map((preset) => (
+                  <option key={preset.id} value={preset.id} className="bg-slate-900 text-slate-100">
+                    {preset.name}（{preset.tagline}）
+                  </option>
+                ))}
+              </select>
+              <input
+                type="text"
+                value={uiStyleCustom}
+                onChange={(e) => setUiStyleCustom(e.target.value)}
+                placeholder="可选：补充配色/字体/参考风格，切换后点下方生成即可换肤"
+                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
+              />
+            </div>
           </div>
 
           <textarea

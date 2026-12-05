@@ -6,6 +6,7 @@ export interface GenerateWithLlmInput {
   mode: GenerateMode;
   projectName: string;
   initialPrompt: string;
+  platformSpec?: string;
   uiStyleSpec?: string;
   extraInstruction?: string;
   currentPrdMarkdown: string;
@@ -21,20 +22,20 @@ export interface GenerateWithLlmResult {
   appliedMode: GenerateMode;
 }
 
-const SYSTEM_PROMPT = `你是一位资深的 Web 全栈产品架构师与前端交互设计师。
-你的任务是根据用户描述（以及页面标注列表），输出两部分产物：
+const SYSTEM_PROMPT = `你是一位资深的跨端产品架构师与全端交互设计师（覆盖 Web、移动端 App、微信小程序及 Windows/macOS 桌面端）。
+你的任务是根据用户描述（以及目标平台规范、UI 视觉风格与页面标注列表），输出两部分产物：
 1. 一份结构化、可直接交给 AI Coding Agent 做前后端研发的中文 Markdown PRD；
 2. 一个完整、美观、可直接运行并真实交互的单文件 HTML5 原型页面。
 
 【HTML 原型硬性要求】
 - 必须是完整可独立运行的单文件 HTML（从 <!doctype html> 到 </html>）。
-- 引入 Tailwind CSS CDN（<script src="https://cdn.tailwindcss.com"></script>），严格遵循用户提供的【指定 UI 视觉风格】规范（若未指定则默认采用现代极简 SaaS 浅色风格）。
+- 引入 Tailwind CSS CDN（<script src="https://cdn.tailwindcss.com"></script>），严格遵循用户提供的【目标运行平台与交互规范】和【指定 UI 视觉风格】规范（例如移动端使用 390px 单列 + 底部 TabBar + 底部抽屉，Windows/macOS 桌面端模拟对应窗口标题栏与桌面分栏布局）。
 - 必须包含真实可用的前端交互状态：用原生 <script> 驱动假数据列表、搜索/筛选、Tab 切换、弹窗表单、必填校验、操作 Toast 反馈等，不要只做静态假图。
 - 不要在原型中伪造网络请求报错或引用本地不存在的资源。
-- 若有多页面/多模块，优先在单页内用左侧边栏或顶部 Tab 实现丝滑切换，保证全部在同一个 HTML 中可点击跑通。
+- 若有多页面/多模块，优先在单页内用对应平台的导航（桌面左侧栏/顶部 Tab、移动端底部 TabBar）实现丝滑切换，保证全部在同一个 HTML 中可点击跑通。
 
 【PRD 文档硬性要求】
-- 使用清晰中文 Markdown，至少包含：1. 产品概览与目标；2. 视觉设计规范（记录当前使用的色彩体系、圆角/密度与风格基调）；3. 角色与权限矩阵；4. 页面交互与四态规范（正常态/空态/加载态/错误态）；5. 核心数据模型与接口草案；6. 安全与防重放/幂等要求。
+- 使用清晰中文 Markdown，至少包含：1. 产品概览、目标运行平台与端侧适配要点；2. 视觉设计规范（记录当前使用的色彩体系、圆角/密度与风格基调）；3. 角色与权限矩阵；4. 页面交互与四态规范（正常态/空态/加载态/错误态）；5. 核心数据模型与接口草案；6. 安全与防重放/幂等要求。
 
 【输出格式硬性要求（必须严格遵守）】
 严禁使用 JSON 包裹 HTML，必须按如下三个 XML 标签块原样输出，不要输出任何标签外的解释文字：
@@ -89,7 +90,8 @@ function buildUserPrompt(input: GenerateWithLlmInput): string {
   if (input.mode === 'generate') {
     return [
       `请为项目「${input.projectName}」生成初版可交互原型与结构化 PRD。`,
-      `【核心需求描述】\n${input.initialPrompt || '未填写详细描述，请按项目名称构建一个合理的中后台业务原型。'}`,
+      `【核心需求描述】\n${input.initialPrompt || '未填写详细描述，请按项目名称构建一个合理的业务原型。'}`,
+      input.platformSpec?.trim() ? `【目标运行平台与交互规范】\n${input.platformSpec.trim()}` : '',
       input.uiStyleSpec?.trim() ? `【指定 UI 视觉风格】\n${input.uiStyleSpec.trim()}` : '',
       input.extraInstruction?.trim() ? `【补充指令】\n${input.extraInstruction.trim()}` : '',
     ]
@@ -101,6 +103,9 @@ function buildUserPrompt(input: GenerateWithLlmInput): string {
 
   return [
     `请基于现有版本迭代项目「${input.projectName}」的交互原型与 PRD。`,
+    input.platformSpec?.trim()
+      ? `【目标运行平台与交互规范（若平台与当前原型不同，请按目标端布局重构并更新 PRD）】\n${input.platformSpec.trim()}`
+      : '',
     input.uiStyleSpec?.trim()
       ? `【指定 UI 视觉风格（若与当前原型风格不同，请同步完成整页视觉换肤并更新 PRD 视觉规范）】\n${input.uiStyleSpec.trim()}`
       : '',
@@ -117,6 +122,7 @@ function buildPatchUserPrompt(input: GenerateWithLlmInput): string {
   const annotationsText = formatAnnotationsForPrompt(input.openAnnotations);
   return [
     `请对项目「${input.projectName}」执行【精准局部补丁修改】，只改需要变动的局部代码，保留其余所有代码不变。`,
+    input.platformSpec?.trim() ? `【当前目标运行平台规范（局部新增元素请保持端侧一致）】\n${input.platformSpec.trim()}` : '',
     input.uiStyleSpec?.trim() ? `【当前 UI 视觉风格参考（局部新增元素请保持风格一致）】\n${input.uiStyleSpec.trim()}` : '',
     `【本次需要落实的局部标注】\n${annotationsText}`,
     input.extraInstruction?.trim() ? `【局部修改指令】\n${input.extraInstruction.trim()}` : '',

@@ -38,10 +38,13 @@ export interface VersionSnapshot {
   prototypeHtml: string;
 }
 
+export type TargetPlatformId = 'web' | 'mobile-app' | 'miniprogram' | 'desktop-win' | 'desktop-mac';
+
 export interface PrdProject {
   id: string;
   name: string;
   initialPrompt: string;
+  targetPlatform?: TargetPlatformId;
   uiStylePresetId?: string;
   uiStyleCustom?: string;
   currentVersion: number;
