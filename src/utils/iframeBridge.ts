@@ -18,6 +18,7 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
   var subtleMode = true;
   var currentPins = [];
   var hoveredEl = null;
+  var activePreviewRestore = null;
 
   var highlightBox = document.createElement('div');
   highlightBox.setAttribute('data-prd-studio-ui', 'true');
@@ -175,6 +176,152 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
     setTimeout(renderPins, 250);
   }
 
+  function isElementHidden(el) {
+    if (!el) return false;
+    if (el.hasAttribute('hidden') || el.classList.contains('hidden')) return true;
+    try {
+      return window.getComputedStyle(el).display === 'none';
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function inferModuleCategory(el) {
+    var attrCat = (el.getAttribute('data-prd-module-category') || '').toLowerCase();
+    if (attrCat === 'main' || attrCat === 'tab' || attrCat === 'overlay') return attrCat;
+    var role = (el.getAttribute('role') || '').toLowerCase();
+    var idCls = ((el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : '')).toLowerCase();
+    if (role === 'dialog' || /modal|drawer|dialog|sheet|popover/.test(idCls) || (idCls.indexOf('fixed') !== -1 && idCls.indexOf('inset-0') !== -1)) {
+      return 'overlay';
+    }
+    if (role === 'tabpanel' || ((/tab|panel/.test(idCls)) && isElementHidden(el))) {
+      return 'tab';
+    }
+    return 'main';
+  }
+
+  function inferModuleLabel(el) {
+    var explicitName = el.getAttribute('data-prd-module-name');
+    if (explicitName && explicitName.trim()) return explicitName.trim();
+    var heading = el.querySelector('h1,h2,h3,h4');
+    if (heading && heading.innerText && heading.innerText.trim()) {
+      return heading.innerText.trim().slice(0, 32);
+    }
+    if (el.id) return '#' + el.id;
+    return getElementSummary(el).slice(0, 28) || ('<' + el.tagName.toLowerCase() + '>');
+  }
+
+  function scanModules() {
+    var seen = [];
+    var results = [];
+
+    function addCandidate(el) {
+      if (!el || isStudioUi(el)) return;
+      if (seen.indexOf(el) !== -1) return;
+      seen.push(el);
+      var prdId = el.getAttribute('data-prd-module') || undefined;
+      var sel = prdId ? '[data-prd-module="' + prdId + '"]' : buildSelector(el);
+      results.push({
+        key: prdId || sel,
+        prdModuleId: prdId,
+        selector: sel,
+        tagName: (el.tagName || 'div').toLowerCase(),
+        label: inferModuleLabel(el),
+        category: inferModuleCategory(el),
+        isHidden: isElementHidden(el)
+      });
+    }
+
+    document.querySelectorAll('[data-prd-module]').forEach(addCandidate);
+
+    var fallbackSelectors = 'header, section, [role="dialog"], [id*="modal"], [id*="drawer"], [id*="dialog"], [id*="sheet"], [id*="panel"]';
+    document.querySelectorAll(fallbackSelectors).forEach(function(el) {
+      if (isStudioUi(el)) return;
+      var covered = seen.some(function(existing) {
+        return existing === el || existing.contains(el) || el.contains(existing);
+      });
+      if (!covered) addCandidate(el);
+    });
+
+    window.parent.postMessage({ type: 'MODULES_SCANNED', payload: results }, '*');
+  }
+
+  function restorePreview() {
+    if (typeof activePreviewRestore === 'function') {
+      activePreviewRestore();
+      activePreviewRestore = null;
+    }
+    var oldBar = document.getElementById('prd-studio-preview-bar');
+    if (oldBar && oldBar.parentNode) oldBar.parentNode.removeChild(oldBar);
+  }
+
+  function previewModule(selector) {
+    restorePreview();
+    if (!selector) return;
+    var target = null;
+    try {
+      target = document.querySelector(selector);
+    } catch (e) {}
+    if (!target) return;
+
+    if (isElementHidden(target) && target.id) {
+      var tabKey = target.id.replace(/-panel$/, '');
+      var tabBtn = document.querySelector('[data-tab="' + tabKey + '"]');
+      if (tabBtn && typeof tabBtn.click === 'function') {
+        tabBtn.click();
+      }
+    }
+
+    if (isElementHidden(target)) {
+      var hadHiddenClass = target.classList.contains('hidden');
+      var prevDisplay = target.style.display;
+      var hadHiddenAttr = target.hasAttribute('hidden');
+      if (hadHiddenClass) target.classList.remove('hidden');
+      if (hadHiddenAttr) target.removeAttribute('hidden');
+      if (window.getComputedStyle(target).display === 'none') {
+        target.style.display = 'flex';
+      }
+
+      var bar = document.createElement('div');
+      bar.id = 'prd-studio-preview-bar';
+      bar.setAttribute('data-prd-studio-ui', 'true');
+      bar.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483645;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:999px;padding:6px 14px;font-size:12px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(0,0,0,0.45);';
+      bar.innerHTML = '<span>正在预览隐藏模块：<b>' + inferModuleLabel(target) + '</b></span>';
+      var closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.textContent = '关闭恢复';
+      closeBtn.style.cssText = 'background:#4f46e5;color:#fff;border:none;border-radius:999px;padding:2px 10px;font-size:11px;font-weight:600;cursor:pointer;';
+      closeBtn.addEventListener('click', function() {
+        restorePreview();
+        scanModules();
+        renderPins();
+      });
+      bar.appendChild(closeBtn);
+      document.body.appendChild(bar);
+
+      activePreviewRestore = function() {
+        if (hadHiddenClass) target.classList.add('hidden');
+        if (hadHiddenAttr) target.setAttribute('hidden', '');
+        target.style.display = prevDisplay;
+      };
+    }
+
+    try {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } catch (e) {}
+
+    var prevOutline = target.style.outline;
+    var prevOffset = target.style.outlineOffset;
+    target.style.outline = '3px solid #22d3ee';
+    target.style.outlineOffset = '2px';
+    setTimeout(function() {
+      target.style.outline = prevOutline;
+      target.style.outlineOffset = prevOffset;
+      renderPins();
+    }, 1800);
+    setTimeout(renderPins, 200);
+  }
+
   document.addEventListener('mousemove', function(e) {
     if (!annotateMode) return;
     var target = e.target;
@@ -225,6 +372,12 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
       renderPins();
     } else if (msg.type === 'FOCUS_PIN') {
       focusPin(msg.pin);
+    } else if (msg.type === 'SCAN_MODULES') {
+      scanModules();
+    } else if (msg.type === 'PREVIEW_MODULE') {
+      previewModule(msg.selector);
+    } else if (msg.type === 'CLEAR_MODULE_PREVIEW') {
+      restorePreview();
     }
   });
 
@@ -232,11 +385,13 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
     document.addEventListener('DOMContentLoaded', function() {
       ensureMounts();
       renderPins();
+      scanModules();
       window.parent.postMessage({ type: 'IFRAME_READY' }, '*');
     });
   } else {
     ensureMounts();
     renderPins();
+    scanModules();
     window.parent.postMessage({ type: 'IFRAME_READY' }, '*');
   }
 })();

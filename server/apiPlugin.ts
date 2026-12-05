@@ -2,10 +2,10 @@ import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Plugin } from 'vite';
-import type { LlmConfig, PrdProject, PrdProjectSummary, TargetPlatformId } from '../src/types';
+import type { DetectedDomModule, LlmConfig, PrdProject, PrdProjectSummary, TargetPlatformId } from '../src/types';
 import { DEFAULT_TARGET_PLATFORM_ID, formatPlatformSpec } from '../src/utils/platformPresets';
 import { DEFAULT_UI_STYLE_PRESET_ID, formatUiStyleSpec } from '../src/utils/uiStylePresets';
-import { fetchAvailableModels, generateWithLlm, testLlmConnection } from './llmClient';
+import { auditMissingModulesWithLlm, fetchAvailableModels, generateWithLlm, testLlmConnection } from './llmClient';
 import { createSampleProject, createStarterPrdMarkdown, createStarterPrototypeHtml } from './sampleProject';
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
@@ -38,17 +38,32 @@ function slugifyProjectName(name: string): string {
 }
 
 function buildDiskPrdMarkdown(project: PrdProject): string {
-  const openAnnotations = project.annotations.filter((a) => a.status === 'open');
-  if (openAnnotations.length === 0) {
-    return project.prdMarkdown;
+  const sections: string[] = [project.prdMarkdown.trimEnd()];
+
+  const modules = project.modules ?? [];
+  if (modules.length > 0) {
+    const categoryLabel: Record<string, string> = {
+      main: '常驻主模块',
+      tab: '切换子页（Tab）',
+      overlay: '弹窗与抽屉',
+    };
+    const moduleBlocks = modules.map(
+      (m) =>
+        `### ${m.id} · ${m.name}（${categoryLabel[m.category] || m.category}）\n- **区域选择器**：\`${m.selector}\`\n- **职责与入口**：${m.summary || '待补充'}\n- **交互与校验**：${m.interactions || '待补充'}\n- **权限与四态**：${m.permissionsAndStates || '待补充'}\n- **数据与接口**：${m.dataAndApis || '待补充'}`
+    );
+    sections.push(`## 分模块详细说明（PRD Studio 自动同步）\n\n${moduleBlocks.join('\n\n')}`);
   }
 
-  const lines = openAnnotations.map(
-    (a) =>
-      `- **#${a.index} [${a.priority === 'must' ? '必须' : '建议'} / ${a.intent}]** 目标 \`${a.selector}\`（${a.elementText || a.tagName}）：${a.comment}`
-  );
+  const openAnnotations = project.annotations.filter((a) => a.status === 'open');
+  if (openAnnotations.length > 0) {
+    const lines = openAnnotations.map(
+      (a) =>
+        `- **#${a.index} [${a.priority === 'must' ? '必须' : '建议'} / ${a.intent}]** 目标 \`${a.selector}\`（${a.elementText || a.tagName}）：${a.comment}`
+    );
+    sections.push(`## 附录：当前画布待处理标注（PRD Studio 自动同步）\n\n${lines.join('\n')}`);
+  }
 
-  return `${project.prdMarkdown.trimEnd()}\n\n---\n\n## 附录：当前画布待处理标注（PRD Studio 自动同步）\n\n${lines.join('\n')}\n`;
+  return `${sections.join('\n\n---\n\n')}\n`;
 }
 
 async function persistProject(project: PrdProject): Promise<PrdProject> {
@@ -61,6 +76,7 @@ async function persistProject(project: PrdProject): Promise<PrdProject> {
     fs.writeFile(path.join(dir, 'PRD.md'), buildDiskPrdMarkdown(cleanProject), 'utf8'),
     fs.writeFile(path.join(dir, 'prototype.html'), cleanProject.prototypeHtml, 'utf8'),
     fs.writeFile(path.join(dir, 'annotations.json'), JSON.stringify(cleanProject.annotations, null, 2), 'utf8'),
+    fs.writeFile(path.join(dir, 'modules.json'), JSON.stringify(cleanProject.modules ?? [], null, 2), 'utf8'),
   ]);
 
   return {
@@ -79,10 +95,13 @@ async function ensureSeedProject(): Promise<void> {
     return;
   }
 
-  // 若旧版亮色示例尚未被用户迭代修改（仍为 v1 且包含旧亮色背景），平滑升级为暗黑示例
+  // 若旧版示例尚未被用户迭代修改（仍为 v1 且包含旧亮色背景或缺少 modules），平滑升级为带模块说明的暗黑示例
   try {
     const sample = await readProjectFromDisk('sample-risk-console');
-    if (sample.currentVersion === 1 && sample.prototypeHtml.includes('bg-slate-50 text-slate-900')) {
+    if (
+      sample.currentVersion === 1 &&
+      (sample.prototypeHtml.includes('bg-slate-50 text-slate-900') || !sample.modules?.length)
+    ) {
       await persistProject(createSampleProject());
     }
   } catch {
@@ -245,12 +264,44 @@ export function prdStudioApiPlugin(): Plugin {
             return;
           }
 
+          if (method === 'POST' && urlPath === '/llm/audit-modules') {
+            const body = await readJsonBody<{
+              projectId?: string;
+              missingDomModules?: DetectedDomModule[];
+              llmConfig?: LlmConfig;
+            }>(req);
+
+            if (!body.projectId || !body.llmConfig || !Array.isArray(body.missingDomModules)) {
+              sendJson(res, 400, { error: '缺少 projectId、missingDomModules 或 llmConfig。' });
+              return;
+            }
+
+            const project = await readProjectFromDisk(body.projectId);
+            const addedModules = await auditMissingModulesWithLlm({
+              projectName: project.name,
+              currentPrototypeHtml: project.prototypeHtml,
+              existingModules: project.modules ?? [],
+              missingDomModules: body.missingDomModules,
+              llmConfig: body.llmConfig,
+            });
+
+            const updatedProject: PrdProject = {
+              ...project,
+              updatedAt: new Date().toISOString(),
+              modules: [...(project.modules ?? []), ...addedModules],
+            };
+            const saved = await persistProject(updatedProject);
+            sendJson(res, 200, { project: saved, addedCount: addedModules.length });
+            return;
+          }
+
           if (method === 'POST' && urlPath === '/llm/generate') {
             const body = await readJsonBody<{
               projectId?: string;
               mode?: 'generate' | 'regenerate' | 'patch';
               extraInstruction?: string;
               targetAnnotationIds?: string[];
+              targetModuleId?: string;
               targetPlatform?: TargetPlatformId;
               uiStylePresetId?: string;
               uiStyleCustom?: string;
@@ -270,9 +321,14 @@ export function prdStudioApiPlugin(): Plugin {
                 : null;
             const targetAnnotations = targetIdSet
               ? allOpenAnnotations.filter((a) => targetIdSet.has(a.id))
-              : allOpenAnnotations;
+              : body.targetModuleId
+                ? []
+                : allOpenAnnotations;
+            const targetModule = body.targetModuleId
+              ? (project.modules ?? []).find((m) => m.id === body.targetModuleId)
+              : undefined;
 
-            const mode = body.mode || (targetAnnotations.length > 0 ? 'patch' : 'generate');
+            const mode = body.mode || (targetAnnotations.length > 0 || targetModule ? 'patch' : 'generate');
             const nextPlatform = body.targetPlatform ?? project.targetPlatform ?? DEFAULT_TARGET_PLATFORM_ID;
             const nextStylePresetId = body.uiStylePresetId ?? project.uiStylePresetId ?? DEFAULT_UI_STYLE_PRESET_ID;
             const nextStyleCustom = body.uiStyleCustom ?? project.uiStyleCustom ?? '';
@@ -288,6 +344,8 @@ export function prdStudioApiPlugin(): Plugin {
               extraInstruction: body.extraInstruction,
               currentPrdMarkdown: project.prdMarkdown,
               currentPrototypeHtml: project.prototypeHtml,
+              currentModules: project.modules,
+              targetModule,
               openAnnotations: targetAnnotations,
               llmConfig: body.llmConfig,
             });
@@ -299,9 +357,11 @@ export function prdStudioApiPlugin(): Plugin {
             const defaultPromptUsed =
               mode === 'generate'
                 ? project.initialPrompt
-                : targetAnnotations.length === 1
-                  ? `${generated.appliedMode === 'patch' ? '局部重绘' : '重绘'}（标注 #${targetAnnotations[0].index}）`
-                  : `依据 ${targetAnnotations.length} 条标注${generated.appliedMode === 'patch' ? '局部重绘' : '整页重绘'}`;
+                : targetModule
+                  ? `按模块说明局部重绘（${targetModule.id} ${targetModule.name}）`
+                  : targetAnnotations.length === 1
+                    ? `${generated.appliedMode === 'patch' ? '局部重绘' : '重绘'}（标注 #${targetAnnotations[0].index}）`
+                    : `依据 ${targetAnnotations.length} 条标注${generated.appliedMode === 'patch' ? '局部重绘' : '整页重绘'}`;
 
             const updatedProject: PrdProject = {
               ...project,
@@ -312,6 +372,7 @@ export function prdStudioApiPlugin(): Plugin {
               updatedAt: now,
               prdMarkdown: generated.prdMarkdown,
               prototypeHtml: generated.prototypeHtml,
+              modules: generated.modules ?? project.modules,
               annotations: project.annotations.map((a) =>
                 appliedIdSet.has(a.id) && (mode === 'patch' || mode === 'regenerate')
                   ? { ...a, status: 'applied', appliedInVersion: nextVersion }
@@ -326,6 +387,7 @@ export function prdStudioApiPlugin(): Plugin {
                   promptUsed: body.extraInstruction?.trim() || defaultPromptUsed,
                   prdMarkdown: generated.prdMarkdown,
                   prototypeHtml: generated.prototypeHtml,
+                  modules: generated.modules ?? project.modules,
                 },
               ],
             };

@@ -96,7 +96,7 @@ export function createSampleProject(): PrdProject {
 <body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
   <div class="max-w-6xl mx-auto px-6 py-6 space-y-5">
     <!-- 顶部栏 -->
-    <header class="flex flex-wrap items-center justify-between gap-4 bg-slate-900/90 border border-slate-800 rounded-2xl px-6 py-4 shadow-lg shadow-black/20">
+    <header data-prd-module="M1" data-prd-module-name="顶部视角与状态栏" data-prd-module-category="main" class="flex flex-wrap items-center justify-between gap-4 bg-slate-900/90 border border-slate-800 rounded-2xl px-6 py-4 shadow-lg shadow-black/20">
       <div>
         <div class="flex items-center gap-2.5">
           <span class="inline-flex h-2.5 w-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
@@ -112,7 +112,7 @@ export function createSampleProject(): PrdProject {
     </header>
 
     <!-- KPI 卡片 -->
-    <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <section data-prd-module="M2" data-prd-module-name="核心风控 KPI 指标" data-prd-module-category="main" class="grid grid-cols-1 md:grid-cols-3 gap-4">
       <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
         <div class="text-xs font-medium text-slate-400">待审批高风险单据</div>
         <div id="kpi-pending" class="mt-2 text-2xl font-bold font-mono tabular-nums text-rose-400">2</div>
@@ -131,7 +131,7 @@ export function createSampleProject(): PrdProject {
     </section>
 
     <!-- Tab 与筛选工具条 -->
-    <section class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-lg shadow-black/20">
+    <section data-prd-module="M3" data-prd-module-name="审批队列筛选与列表" data-prd-module-category="main" class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-lg shadow-black/20">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-3.5">
         <div class="flex items-center gap-1 bg-slate-950 border border-slate-800 p-1 rounded-lg" id="tab-group">
           <button data-tab="pending" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-md bg-slate-800 text-slate-100 shadow-sm">待审批队列</button>
@@ -171,7 +171,7 @@ export function createSampleProject(): PrdProject {
       </div>
 
       <!-- 规则总览 Tab 内容 -->
-      <div id="rules-panel" class="hidden p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div id="rules-panel" data-prd-module="M4" data-prd-module-name="风控规则总览（Tab）" data-prd-module-category="tab" class="hidden p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
           <div class="text-sm font-semibold text-slate-100">RULE-01 · 单笔大额异动拦截</div>
           <p class="mt-1 text-xs text-slate-400">单笔出款超过 ¥50,000 且收款账户首次绑定时，强制进入人工复核队列。</p>
@@ -185,7 +185,7 @@ export function createSampleProject(): PrdProject {
   </div>
 
   <!-- 驳回原因弹窗 -->
-  <div id="reject-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-30 backdrop-blur-xs">
+  <div id="reject-modal" data-prd-module="M5" data-prd-module-name="驳回原因弹窗" data-prd-module-category="overlay" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-30 backdrop-blur-xs">
     <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl">
       <h3 class="text-base font-bold text-slate-100">填写驳回原因</h3>
       <p id="reject-target-label" class="text-xs text-slate-400 mt-1"></p>
@@ -342,6 +342,59 @@ export function createSampleProject(): PrdProject {
 </body>
 </html>`;
 
+  const sampleModules = [
+    {
+      id: 'M1',
+      name: '顶部视角与状态栏',
+      category: 'main' as const,
+      selector: '[data-prd-module="M1"]',
+      summary: '展示系统标题、示例状态与当前操作人视角徽章。',
+      interactions: '后续可扩展为风控专员/主管视角切换菜单。',
+      permissionsAndStates: '登录态下常驻显示；根据用户角色展示对应身份标签。',
+      dataAndApis: '字段：currentUser.role、currentUser.name；接口：GET /api/auth/me',
+    },
+    {
+      id: 'M2',
+      name: '核心风控 KPI 指标',
+      category: 'main' as const,
+      selector: '[data-prd-module="M2"]',
+      summary: '展示待审批高风险单据数、今日拦截金额与已处理记录数。',
+      interactions: '列表中每次通过或驳回操作，顶部 KPI 数字实时联动更新。',
+      permissionsAndStates: '加载态显示 3 卡片骨架屏；接口报错显示「--」并提供刷新重试。',
+      dataAndApis: '字段：pendingHighCount、blockedAmountToday、doneCount；接口：GET /api/risk/overview',
+    },
+    {
+      id: 'M3',
+      name: '审批队列筛选与列表',
+      category: 'main' as const,
+      selector: '[data-prd-module="M3"]',
+      summary: '核心单据操作区，支持 Tab 切换（待审批/已处理/规则）、关键词与风险等级筛选及审批流转。',
+      interactions: '单号/商户关键词与风险等级下拉做 AND 过滤；点击「通过」直接放行并 Toast 提示。',
+      permissionsAndStates: '仅风控主管可见通过/驳回操作按钮；无命中结果时显示空态提示。',
+      dataAndApis: '字段：id、applicant、rule、amount、risk、status；接口：GET /api/risk/orders、POST /api/risk/orders/:id/approve',
+    },
+    {
+      id: 'M4',
+      name: '风控规则总览（Tab）',
+      category: 'tab' as const,
+      selector: '[data-prd-module="M4"]',
+      summary: '默认隐藏的子 Tab 页面，展示触发审批流的核心风控拦截规则说明。',
+      interactions: '点击顶部「风控规则总览」Tab 切换展示，同时自动隐藏队列筛选栏。',
+      permissionsAndStates: '专员与主管均只读可见；无规则数据时展示空态引导。',
+      dataAndApis: '字段：ruleCode、title、description、threshold；接口：GET /api/risk/rules',
+    },
+    {
+      id: 'M5',
+      name: '驳回原因弹窗',
+      category: 'overlay' as const,
+      selector: '[data-prd-module="M5"]',
+      summary: '默认隐藏的模态弹窗，在点击单据「驳回」按钮时拉起，收集必填驳回理由。',
+      interactions: '驳回理由去掉首尾空格后至少 5 个字符，校验不通过展示红色提示，禁止提交。',
+      permissionsAndStates: '仅风控主管可触发；提交中需防重复点击并记录服务端审计日志。',
+      dataAndApis: '入参：orderId、reason；接口：POST /api/risk/orders/:id/reject',
+    },
+  ];
+
   return {
     id: 'sample-risk-console',
     name: '风控审批后台（示例）',
@@ -353,6 +406,7 @@ export function createSampleProject(): PrdProject {
     updatedAt: now,
     prdMarkdown,
     prototypeHtml,
+    modules: sampleModules,
     annotations: [
       {
         id: 'ann-sample-1',
@@ -391,6 +445,7 @@ export function createSampleProject(): PrdProject {
         promptUsed: '初始示例原型',
         prdMarkdown,
         prototypeHtml,
+        modules: sampleModules,
       },
     ],
   };

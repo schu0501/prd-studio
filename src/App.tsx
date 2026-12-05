@@ -30,13 +30,16 @@ import {
 } from 'lucide-react';
 import { AnnotationPopoverModal } from './components/AnnotationPopoverModal';
 import { ExportAgentView } from './components/ExportAgentView';
+import { ModuleSpecPanel } from './components/ModuleSpecPanel';
 import { NewProjectModal } from './components/NewProjectModal';
 import { SettingsModal } from './components/SettingsModal';
 import type {
   AnnotationIntent,
   AnnotationItem,
   AnnotationPriority,
+  DetectedDomModule,
   LlmConfig,
+  ModuleSpec,
   PrdProject,
   PrdProjectSummary,
   TargetPlatformId,
@@ -55,6 +58,7 @@ import {
 import { DEFAULT_UI_STYLE_PRESET_ID, UI_STYLE_PRESETS } from './utils/uiStylePresets';
 
 type MainTab = 'prototype' | 'prd' | 'export';
+type RightPanelTab = 'annotations' | 'modules';
 type ViewportSize = 'desktop' | 'tablet' | 'mobile';
 
 const VIEWPORT_WIDTH: Record<ViewportSize, string> = {
@@ -80,8 +84,11 @@ export default function App() {
   const [showPins, setShowPins] = useState(true);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
+  const [rightTab, setRightTab] = useState<RightPanelTab>('annotations');
   const [showStyleConfig, setShowStyleConfig] = useState(false);
   const [previewVersion, setPreviewVersion] = useState<number | null>(null);
+  const [detectedModules, setDetectedModules] = useState<DetectedDomModule[]>([]);
+  const [auditingModules, setAuditingModules] = useState(false);
 
   const [prdDraft, setPrdDraft] = useState('');
   const [prdDirty, setPrdDirty] = useState(false);
@@ -196,11 +203,15 @@ export default function App() {
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'IFRAME_READY') {
         syncIframeState();
+        iframeRef.current?.contentWindow?.postMessage({ type: 'SCAN_MODULES' }, '*');
       } else if (msg.type === 'ELEMENT_PICKED' && msg.payload) {
         setPickedElement(msg.payload as PickedElementPayload);
       } else if (msg.type === 'PIN_CLICKED' && msg.payload) {
         const { id } = msg.payload as { id: string };
+        setRightTab('annotations');
         setSelectedAnnotationId(id);
+      } else if (msg.type === 'MODULES_SCANNED' && Array.isArray(msg.payload)) {
+        setDetectedModules(msg.payload as DetectedDomModule[]);
       }
     };
     window.addEventListener('message', onMessage);
@@ -232,6 +243,7 @@ export default function App() {
       setPrdDraft(data.project.prdMarkdown);
       setPrdDirty(false);
       setPreviewVersion(null);
+      setDetectedModules([]);
       setSelectedAnnotationId(null);
       setBanner(null);
     } catch (err) {
@@ -258,7 +270,8 @@ export default function App() {
     mode: 'generate' | 'regenerate' | 'patch',
     instruction?: string,
     styleOverride?: { presetId: string; custom: string; platform?: TargetPlatformId },
-    targetAnnotationIds?: string[]
+    targetAnnotationIds?: string[],
+    targetModuleId?: string
   ) => {
     if (!llmReady) {
       setShowSettings(true);
@@ -277,6 +290,7 @@ export default function App() {
           mode,
           extraInstruction: instruction ?? extraPrompt,
           targetAnnotationIds,
+          targetModuleId,
           targetPlatform: styleOverride?.platform ?? targetPlatform,
           uiStylePresetId: styleOverride?.presetId ?? uiStylePresetId,
           uiStyleCustom: styleOverride?.custom ?? uiStyleCustom,
@@ -441,8 +455,61 @@ export default function App() {
     showToast('info', `已恢复 v${version} 的内容到当前工作版本`);
   };
 
+  const handleUpdateModules = async (nextModules: ModuleSpec[]) => {
+    if (!activeProject) return;
+    await persistProjectPatch({ ...activeProject, modules: nextModules });
+    showToast('success', '模块 PRD 说明已同步保存至 modules.json 与 PRD.md');
+  };
+
+  const handlePreviewModule = (selector: string) => {
+    setMainTab('prototype');
+    window.setTimeout(() => {
+      iframeRef.current?.contentWindow?.postMessage({ type: 'PREVIEW_MODULE', selector }, '*');
+    }, 60);
+  };
+
+  const handleAuditMissingModules = async (missing: DetectedDomModule[]) => {
+    if (!activeProject || missing.length === 0) return;
+    if (!llmReady) {
+      setShowSettings(true);
+      showToast('info', '请先配置模型 API Key 再使用 AI 一键补齐模块说明。');
+      return;
+    }
+    setAuditingModules(true);
+    try {
+      const res = await fetch('/api/llm/audit-modules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId: activeProject.id,
+          missingDomModules: missing,
+          llmConfig,
+        }),
+      });
+      const data = (await res.json()) as { project?: PrdProject; addedCount?: number; error?: string };
+      if (!res.ok || !data.project) throw new Error(data.error || '补齐模块说明失败');
+      setActiveProject(data.project);
+      await fetchProjectList(data.project.id);
+      showToast('success', `已补齐 ${data.addedCount || missing.length} 个漏检模块说明`);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : '补齐模块说明失败');
+    } finally {
+      setAuditingModules(false);
+    }
+  };
+
   const openAnnotations = activeProject?.annotations.filter((a) => a.status === 'open') ?? [];
   const appliedAnnotations = activeProject?.annotations.filter((a) => a.status === 'applied') ?? [];
+  const projectModules = activeProject?.modules ?? [];
+  const missingModuleCount = detectedModules.filter(
+    (dom) =>
+      !projectModules.some(
+        (m) =>
+          (dom.prdModuleId && m.id === dom.prdModuleId) ||
+          m.selector === dom.selector ||
+          (dom.prdModuleId && m.selector === `[data-prd-module="${dom.prdModuleId}"]`)
+      )
+  ).length;
   const hasInteractivePrototype =
     !!activeProject &&
     (activeProject.versions.length > 1 || !activeProject.prototypeHtml.includes('起步空白原型'));
@@ -916,16 +983,63 @@ export default function App() {
             />
           </div>
 
-          {/* 画布标注列表 */}
+          {/* 画布标注 / 分模块说明 双标签页 */}
           <div className="flex min-h-0 flex-1 flex-col">
-            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5">
-              <span className="text-xs font-bold text-slate-200">
-                画布标注清单 ({openAnnotations.length} 待处理)
-              </span>
-              <span className="text-[11px] text-slate-400">已应用 {appliedAnnotations.length}</span>
+            <div className="flex border-b border-slate-800 bg-slate-950/40 px-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setRightTab('annotations')}
+                className={`flex-1 border-b-2 pb-2 text-xs font-semibold transition ${
+                  rightTab === 'annotations'
+                    ? 'border-indigo-500 text-slate-100'
+                    : 'border-transparent text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                画布标注 ({openAnnotations.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightTab('modules')}
+                className={`relative flex flex-1 items-center justify-center gap-1 border-b-2 pb-2 text-xs font-semibold transition ${
+                  rightTab === 'modules'
+                    ? 'border-indigo-500 text-slate-100'
+                    : 'border-transparent text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <span>模块说明 ({projectModules.length})</span>
+                {missingModuleCount > 0 && (
+                  <span
+                    title={`发现 ${missingModuleCount} 个未写说明的模块`}
+                    className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-slate-950"
+                  >
+                    {missingModuleCount}
+                  </span>
+                )}
+              </button>
             </div>
 
-            <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">
+            {rightTab === 'modules' ? (
+              <ModuleSpecPanel
+                modules={projectModules}
+                detectedModules={detectedModules}
+                generating={generating}
+                auditing={auditingModules}
+                onRescanDom={() => iframeRef.current?.contentWindow?.postMessage({ type: 'SCAN_MODULES' }, '*')}
+                onPreviewModule={handlePreviewModule}
+                onUpdateModules={handleUpdateModules}
+                onRegenerateModule={(moduleId) =>
+                  activeProject && handleRunGenerate(activeProject.id, 'patch', '', undefined, undefined, moduleId)
+                }
+                onAuditMissing={handleAuditMissingModules}
+              />
+            ) : (
+              <>
+                <div className="flex items-center justify-between border-b border-slate-800/70 px-4 py-2 text-[11px] text-slate-400">
+                  <span>待处理 {openAnnotations.length} 条</span>
+                  <span>已应用 {appliedAnnotations.length} 条</span>
+                </div>
+
+                <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">
               {!activeProject || activeProject.annotations.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/50 p-5 text-center text-xs text-slate-500">
                   点击顶部「开启标注」，再点原型任意元素，即可在此留下修改批注。
@@ -1071,6 +1185,8 @@ export default function App() {
                 </button>
               )}
             </div>
+              </>
+            )}
           </div>
         </aside>
       )}

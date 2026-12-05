@@ -22,18 +22,20 @@ export function ExportAgentView({ project }: ExportAgentViewProps) {
 
   const dirPath = project.workspacePath || `workspace/${project.id}`;
   const openCount = project.annotations.filter((a) => a.status === 'open').length;
+  const moduleCount = project.modules?.length ?? 0;
   const platformName = getPlatformPreset(project.targetPlatform).name;
 
   const agentPrompt = [
     `请根据以下本地可视化 PRD 与交互原型进行系统设计并开发前后端代码：`,
     `- 目标平台：${platformName}`,
     `- 项目目录：${dirPath}`,
-    `- PRD 文档：${dirPath}\\PRD.md（当前版本 v${project.currentVersion}，含 ${openCount} 条未处理画布标注）`,
+    `- PRD 文档：${dirPath}\\PRD.md（当前版本 v${project.currentVersion}，含 ${moduleCount} 个分模块说明与 ${openCount} 条未处理画布标注）`,
+    `- 分模块说明 JSON：${dirPath}\\modules.json`,
     `- 可交互原型：${dirPath}\\prototype.html`,
     `- 结构化标注：${dirPath}\\annotations.json`,
     ``,
     `研发要求：`,
-    `1. 优先读取 PRD.md 与 prototype.html，准确还原界面结构、字段、权限差异与交互状态；`,
+    `1. 优先读取 PRD.md、modules.json 与 prototype.html，按模块拆解前后端任务并还原界面结构、权限差异与交互四态；`,
     `2. 落实 annotations.json 中尚未处理的所有标注规则；`,
     `3. 先输出架构与接口/数据模型设计方案确认后，再开始前后端代码实现。`,
   ].join('\n');
@@ -78,6 +80,7 @@ export function ExportAgentView({ project }: ExportAgentViewProps) {
           {[
             { key: 'dir', label: '项目文件夹', value: dirPath },
             { key: 'prd', label: 'PRD 文档', value: `${dirPath}\\PRD.md` },
+            { key: 'mod', label: '分模块说明 JSON', value: `${dirPath}\\modules.json` },
             { key: 'html', label: '可交互原型', value: `${dirPath}\\prototype.html` },
             { key: 'ann', label: '结构化标注 JSON', value: `${dirPath}\\annotations.json` },
           ].map((item) => (

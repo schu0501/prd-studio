@@ -29,6 +29,31 @@ export interface AnnotationItem {
   createdAt: string;
 }
 
+export type TargetPlatformId = 'web' | 'mobile-app' | 'miniprogram' | 'desktop-win' | 'desktop-mac';
+
+export type ModuleCategory = 'main' | 'tab' | 'overlay';
+
+export interface ModuleSpec {
+  id: string;
+  name: string;
+  category: ModuleCategory;
+  selector: string;
+  summary: string;
+  interactions: string;
+  permissionsAndStates: string;
+  dataAndApis: string;
+}
+
+export interface DetectedDomModule {
+  key: string;
+  prdModuleId?: string;
+  selector: string;
+  tagName: string;
+  label: string;
+  category: ModuleCategory;
+  isHidden: boolean;
+}
+
 export interface VersionSnapshot {
   version: number;
   createdAt: string;
@@ -36,9 +61,8 @@ export interface VersionSnapshot {
   promptUsed: string;
   prdMarkdown: string;
   prototypeHtml: string;
+  modules?: ModuleSpec[];
 }
-
-export type TargetPlatformId = 'web' | 'mobile-app' | 'miniprogram' | 'desktop-win' | 'desktop-mac';
 
 export interface PrdProject {
   id: string;
@@ -53,6 +77,7 @@ export interface PrdProject {
   prdMarkdown: string;
   prototypeHtml: string;
   annotations: AnnotationItem[];
+  modules?: ModuleSpec[];
   versions: VersionSnapshot[];
 }
 
