@@ -76,6 +76,17 @@ async function ensureSeedProject(): Promise<void> {
   const hasAnyDir = entries.some((e) => e.isDirectory() && PROJECT_ID_RE.test(e.name));
   if (!hasAnyDir) {
     await persistProject(createSampleProject());
+    return;
+  }
+
+  // 若旧版亮色示例尚未被用户迭代修改（仍为 v1 且包含旧亮色背景），平滑升级为暗黑示例
+  try {
+    const sample = await readProjectFromDisk('sample-risk-console');
+    if (sample.currentVersion === 1 && sample.prototypeHtml.includes('bg-slate-50 text-slate-900')) {
+      await persistProject(createSampleProject());
+    }
+  } catch {
+    // 用户已删除示例项目时忽略
   }
 }
 

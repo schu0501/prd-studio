@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cpu,
+  Eye,
+  EyeOff,
   FileText,
   History,
   Layers,
@@ -9,8 +13,11 @@ import {
   Monitor,
   MousePointerClick,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   Plus,
-  RefreshCw,
   Save,
   Send,
   Settings,
@@ -70,6 +77,10 @@ export default function App() {
   const [mainTab, setMainTab] = useState<MainTab>('prototype');
   const [viewport, setViewport] = useState<ViewportSize>('desktop');
   const [annotateMode, setAnnotateMode] = useState(false);
+  const [showPins, setShowPins] = useState(true);
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
+  const [showStyleConfig, setShowStyleConfig] = useState(false);
   const [previewVersion, setPreviewVersion] = useState<number | null>(null);
 
   const [prdDraft, setPrdDraft] = useState('');
@@ -165,8 +176,15 @@ export default function App() {
     const win = iframeRef.current?.contentWindow;
     if (!win || !activeProject) return;
     win.postMessage({ type: 'SET_ANNOTATE_MODE', enabled: annotateMode && previewVersion === null }, '*');
-    win.postMessage({ type: 'RENDER_PINS', pins: serializePinsForIframe(activeProject.annotations) }, '*');
-  }, [activeProject, annotateMode, previewVersion]);
+    win.postMessage(
+      {
+        type: 'RENDER_PINS',
+        pins: showPins ? serializePinsForIframe(activeProject.annotations) : [],
+        subtle: !annotateMode,
+      },
+      '*'
+    );
+  }, [activeProject, annotateMode, previewVersion, showPins]);
 
   useEffect(() => {
     syncIframeState();
@@ -428,95 +446,119 @@ export default function App() {
   const hasInteractivePrototype =
     !!activeProject &&
     (activeProject.versions.length > 1 || !activeProject.prototypeHtml.includes('起步空白原型'));
+  const currentPlatformPreset = getPlatformPreset(targetPlatform);
+  const currentStylePreset =
+    UI_STYLE_PRESETS.find((p) => p.id === uiStylePresetId) ?? UI_STYLE_PRESETS[0];
+  const canRunPatch = openAnnotations.length > 0 || extraPrompt.trim().length > 0;
+  const effectiveScopeText = !hasInteractivePrototype
+    ? '尚未生成初版原型，将按需求描述与平台/风格生成'
+    : openAnnotations.length > 0 && extraPrompt.trim()
+      ? `将应用：${openAnnotations.length} 条待处理标注 + 补充指令`
+      : openAnnotations.length > 0
+        ? `将应用：${openAnnotations.length} 条待处理标注`
+        : extraPrompt.trim()
+          ? '将按上方补充指令局部修改原型'
+          : '点「整页重绘」可按平台/风格重构，或先添加标注/指令';
 
   return (
     <div className="flex h-screen overflow-hidden bg-slate-950 text-slate-100">
       {/* 左栏：项目管理与模型配置 */}
-      <aside className="flex w-64 shrink-0 flex-col border-r border-slate-800 bg-slate-900">
-        <div className="border-b border-slate-800 px-4 py-4">
-          <div className="flex items-center gap-2 text-indigo-400">
-            <Layers className="h-5 w-5" />
-            <span className="text-sm font-bold tracking-tight text-slate-100">PRD Studio</span>
-          </div>
-          <p className="mt-0.5 text-[11px] text-slate-400">可视化 PRD 原型与标注工作台</p>
-          <button
-            type="button"
-            onClick={() => setShowNewProject(true)}
-            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500"
-          >
-            <Plus className="h-4 w-4" />
-            新建 PRD 项目
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
-          <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            本地项目 ({summaries.length})
-          </div>
-          {summaries.map((item) => {
-            const isActive = activeProject?.id === item.id;
-            return (
-              <div
-                key={item.id}
-                className={`group flex items-start justify-between gap-2 rounded-xl px-3 py-2.5 transition ${
-                  isActive
-                    ? 'bg-indigo-500/15 text-indigo-200 ring-1 ring-indigo-500/30'
-                    : 'text-slate-300 hover:bg-slate-800/70'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => handleSelectProject(item.id)}
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <div className="truncate text-xs font-semibold">{item.name}</div>
-                  <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
-                    <span>v{item.currentVersion}</span>
-                    {item.openAnnotationCount > 0 && (
-                      <span className="rounded-full bg-rose-500/15 px-1.5 py-0.2 font-medium text-rose-300">
-                        {item.openAnnotationCount} 待改
-                      </span>
-                    )}
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  title="删除项目"
-                  onClick={() => handleDeleteProject(item.id, item.name)}
-                  className="rounded p-1 text-slate-500 opacity-0 transition hover:bg-rose-500/15 hover:text-rose-400 group-hover:opacity-100"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="border-t border-slate-800 p-3">
-          <button
-            type="button"
-            onClick={() => setShowSettings(true)}
-            className="flex w-full items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2.5 text-left transition hover:bg-slate-800/80"
-          >
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                <Cpu className="h-3.5 w-3.5 text-indigo-400" />
-                模型 API 设置
-              </div>
-              <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
-                {llmReady ? llmConfig.model : '未配置密钥（点击设置）'}
-              </div>
+      {leftOpen && (
+        <aside className="flex w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-900">
+          <div className="border-b border-slate-800 px-3.5 py-3.5">
+            <div className="flex items-center gap-2 text-indigo-400">
+              <Layers className="h-4 w-4" />
+              <span className="text-sm font-bold tracking-tight text-slate-100">PRD Studio</span>
             </div>
-            <Settings className="h-4 w-4 shrink-0 text-slate-500" />
-          </button>
-        </div>
-      </aside>
+            <p className="mt-0.5 text-[11px] text-slate-400">可视化 PRD 原型与标注工作台</p>
+            <button
+              type="button"
+              onClick={() => setShowNewProject(true)}
+              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500"
+            >
+              <Plus className="h-4 w-4" />
+              新建 PRD 项目
+            </button>
+          </div>
+
+          <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5">
+            <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              本地项目 ({summaries.length})
+            </div>
+            {summaries.map((item) => {
+              const isActive = activeProject?.id === item.id;
+              return (
+                <div
+                  key={item.id}
+                  className={`group flex items-start justify-between gap-1.5 rounded-xl px-2.5 py-2 transition ${
+                    isActive
+                      ? 'bg-indigo-500/15 text-indigo-200 ring-1 ring-indigo-500/30'
+                      : 'text-slate-300 hover:bg-slate-800/70'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSelectProject(item.id)}
+                    className="min-w-0 flex-1 text-left"
+                  >
+                    <div className="truncate text-xs font-semibold">{item.name}</div>
+                    <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
+                      <span>v{item.currentVersion}</span>
+                      {item.openAnnotationCount > 0 && (
+                        <span className="rounded-full bg-rose-500/15 px-1.5 py-0.2 font-medium text-rose-300">
+                          {item.openAnnotationCount} 待改
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    title="删除项目"
+                    onClick={() => handleDeleteProject(item.id, item.name)}
+                    className="rounded p-1 text-slate-500 opacity-0 transition hover:bg-rose-500/15 hover:text-rose-400 group-hover:opacity-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="border-t border-slate-800 p-2.5">
+            <button
+              type="button"
+              onClick={() => setShowSettings(true)}
+              className="flex w-full items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-left transition hover:bg-slate-800/80"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                  <Cpu className="h-3.5 w-3.5 text-indigo-400" />
+                  模型 API 设置
+                </div>
+                <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                  {llmReady ? llmConfig.model : '未配置密钥（点击设置）'}
+                </div>
+              </div>
+              <Settings className="h-4 w-4 shrink-0 text-slate-500" />
+            </button>
+          </div>
+        </aside>
+      )}
 
       {/* 中栏：交互画布 / PRD 编辑器 / 导出给 Agent */}
       <main className="flex min-w-0 flex-1 flex-col bg-slate-950">
         {/* 顶部工具栏 */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900 px-5 py-2.5">
+        <header className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-800 bg-slate-900 px-3.5 py-2.5">
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              title={leftOpen ? '收起左侧项目栏' : '展开左侧项目栏'}
+              onClick={() => setLeftOpen((prev) => !prev)}
+              className="rounded-lg border border-slate-800 bg-slate-950 p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
+            >
+              {leftOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
+            </button>
+
             <div className="inline-flex rounded-xl border border-slate-800 bg-slate-950 p-0.5">
               <button
                 type="button"
@@ -577,48 +619,79 @@ export default function App() {
             )}
           </div>
 
-          {mainTab === 'prototype' && (
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                disabled={previewVersion !== null}
-                onClick={() => setAnnotateMode((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
-                  annotateMode
-                    ? 'border-indigo-500 bg-indigo-600 text-white shadow-xs'
-                    : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
-                }`}
-              >
-                <MousePointerClick className="h-3.5 w-3.5" />
-                {annotateMode ? '标注模式中（点击元素打标）' : '开启标注模式'}
-              </button>
+          <div className="flex items-center gap-2">
+            {mainTab === 'prototype' && (
+              <>
+                <button
+                  type="button"
+                  title={showPins ? '隐藏画布图钉（方便无遮挡试用交互）' : '显示画布图钉'}
+                  onClick={() => setShowPins((prev) => !prev)}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                    showPins
+                      ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                      : 'border-slate-800 bg-slate-950 text-slate-500 hover:text-slate-300'
+                  }`}
+                >
+                  {showPins ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                  <span className="hidden md:inline">{showPins ? '图钉' : '已隐藏'}</span>
+                </button>
 
-              <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-0.5">
-                {(
-                  [
-                    { id: 'desktop', icon: Monitor, label: '桌面' },
-                    { id: 'tablet', icon: Tablet, label: '平板' },
-                    { id: 'mobile', icon: Smartphone, label: '手机' },
-                  ] as const
-                ).map((vp) => {
-                  const Icon = vp.icon;
-                  return (
-                    <button
-                      key={vp.id}
-                      type="button"
-                      title={vp.label}
-                      onClick={() => setViewport(vp.id)}
-                      className={`rounded-md p-1.5 transition ${
-                        viewport === vp.id ? 'bg-slate-800 text-slate-100 shadow-xs' : 'text-slate-500 hover:text-slate-300'
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+                <button
+                  type="button"
+                  disabled={previewVersion !== null}
+                  onClick={() => {
+                    setAnnotateMode((prev) => {
+                      const next = !prev;
+                      if (next) setShowPins(true);
+                      return next;
+                    });
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                    annotateMode
+                      ? 'border-indigo-500 bg-indigo-600 text-white shadow-xs'
+                      : 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                  }`}
+                >
+                  <MousePointerClick className="h-3.5 w-3.5" />
+                  {annotateMode ? '标注中（点击元素打标）' : '开启标注'}
+                </button>
+
+                <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-0.5">
+                  {(
+                    [
+                      { id: 'desktop', icon: Monitor, label: '桌面' },
+                      { id: 'tablet', icon: Tablet, label: '平板' },
+                      { id: 'mobile', icon: Smartphone, label: '手机' },
+                    ] as const
+                  ).map((vp) => {
+                    const Icon = vp.icon;
+                    return (
+                      <button
+                        key={vp.id}
+                        type="button"
+                        title={vp.label}
+                        onClick={() => setViewport(vp.id)}
+                        className={`rounded-md p-1.5 transition ${
+                          viewport === vp.id ? 'bg-slate-800 text-slate-100 shadow-xs' : 'text-slate-500 hover:text-slate-300'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            <button
+              type="button"
+              title={rightOpen ? '收起右侧标注面板' : '展开右侧标注面板'}
+              onClick={() => setRightOpen((prev) => !prev)}
+              className="rounded-lg border border-slate-800 bg-slate-950 p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
+            >
+              {rightOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
+            </button>
+          </div>
         </header>
 
         {/* 状态通知条 */}
@@ -669,7 +742,7 @@ export default function App() {
               {loadingProject ? '正在加载工作区...' : '请先在左侧新建一个 PRD 项目'}
             </div>
           ) : mainTab === 'prototype' ? (
-            <div className="flex h-full flex-col items-center p-4">
+            <div className="flex h-full flex-col items-center bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:20px_20px] p-4">
               {annotateMode && (
                 <div className="mb-2.5 flex items-center gap-2 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-4 py-1 text-xs font-medium text-indigo-200">
                   <span className="h-2 w-2 rounded-full bg-indigo-400 animate-pulse" />
@@ -736,277 +809,271 @@ export default function App() {
       </main>
 
       {/* 右栏：AI 生成控制 + 画布标注清单 */}
-      <aside className="flex w-88 shrink-0 flex-col border-l border-slate-800 bg-slate-900">
-        <div className="border-b border-slate-800 p-4">
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-xs font-bold text-slate-100">
-              <Sparkles className="h-4 w-4 text-indigo-400" />
-              一句话生成 / 补充指令
-            </span>
-            {activeProject && (
-              <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300">
-                v{activeProject.currentVersion}
+      {rightOpen && (
+        <aside className="flex w-84 shrink-0 flex-col border-l border-slate-800 bg-slate-900">
+          <div className="border-b border-slate-800 p-3.5">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-bold text-slate-100">
+                <Sparkles className="h-4 w-4 text-indigo-400" />
+                需求与生成控制
               </span>
-            )}
-          </div>
-
-          <div className="mt-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 space-y-2">
-            <div>
-              <span className="text-[11px] font-semibold text-slate-300">目标运行平台</span>
-              <select
-                value={targetPlatform}
-                onChange={(e) => {
-                  const nextPlat = e.target.value as TargetPlatformId;
-                  setTargetPlatform(nextPlat);
-                  setViewport(getPlatformPreset(nextPlat).defaultViewport);
-                }}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-100 outline-none focus:border-indigo-500"
-              >
-                {TARGET_PLATFORM_PRESETS.map((plat) => (
-                  <option key={plat.id} value={plat.id} className="bg-slate-900 text-slate-100">
-                    {plat.name}（{plat.tagline}）
-                  </option>
-                ))}
-              </select>
+              {activeProject && (
+                <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+                  v{activeProject.currentVersion}
+                </span>
+              )}
             </div>
 
-            <div className="border-t border-slate-800/80 pt-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1 text-[11px] font-semibold text-slate-300">
-                  <Palette className="h-3.5 w-3.5 text-indigo-400" />
-                  UI 视觉风格
-                </span>
-                <div className="flex items-center gap-1">
-                  {(UI_STYLE_PRESETS.find((p) => p.id === uiStylePresetId) ?? UI_STYLE_PRESETS[0]).swatches.map(
-                    (hex) => (
+            {/* 紧凑胶囊条：平台 + UI 风格（折叠避免长文案与下拉溢出） */}
+            <div className="mt-2.5 rounded-xl border border-slate-800 bg-slate-950/70">
+              <button
+                type="button"
+                onClick={() => setShowStyleConfig((prev) => !prev)}
+                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-slate-800/40"
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <Palette className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+                  <span className="truncate text-xs font-medium text-slate-200">
+                    {currentPlatformPreset.shortName} · {currentStylePreset.name}
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex items-center gap-1">
+                    {currentStylePreset.swatches.map((hex) => (
                       <span
                         key={hex}
                         className="h-2.5 w-2.5 rounded-full border border-slate-600"
                         style={{ backgroundColor: hex }}
                       />
-                    )
+                    ))}
+                  </div>
+                  {showStyleConfig ? (
+                    <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
                   )}
                 </div>
-              </div>
-              <select
-                value={uiStylePresetId}
-                onChange={(e) => setUiStylePresetId(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-100 outline-none focus:border-indigo-500"
-              >
-                {UI_STYLE_PRESETS.map((preset) => (
-                  <option key={preset.id} value={preset.id} className="bg-slate-900 text-slate-100">
-                    {preset.name}（{preset.tagline}）
-                  </option>
-                ))}
-              </select>
-              <input
-                type="text"
-                value={uiStyleCustom}
-                onChange={(e) => setUiStyleCustom(e.target.value)}
-                placeholder="可选：补充配色/字体/参考风格，切换后点下方生成即可换肤"
-                className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
-              />
-            </div>
-          </div>
-
-          <textarea
-            rows={3}
-            value={extraPrompt}
-            onChange={(e) => setExtraPrompt(e.target.value)}
-            placeholder={
-              activeProject?.initialPrompt
-                ? `补充修改意见（当前初始需求：${activeProject.initialPrompt.slice(0, 42)}...）`
-                : '输入你想生成或调整的功能描述...'
-            }
-            className="mt-2.5 w-full rounded-xl border border-slate-800 bg-slate-950 p-2.5 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
-          />
-
-          {hasInteractivePrototype ? (
-            <div className="mt-2.5 flex items-center gap-2">
-              <button
-                type="button"
-                disabled={!activeProject || generating}
-                onClick={() => activeProject && handleRunGenerate(activeProject.id, 'patch')}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-900 transition hover:bg-white disabled:opacity-50"
-              >
-                {generating ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    处理中（{elapsedSec}s）...
-                  </>
-                ) : (
-                  <>
-                    <Zap className="h-3.5 w-3.5 text-amber-600" />
-                    局部修改（快）
-                  </>
-                )}
               </button>
-              <button
-                type="button"
-                disabled={!activeProject || generating}
-                onClick={() => activeProject && handleRunGenerate(activeProject.id, 'regenerate')}
-                title="需要大改布局或切换 UI 风格时使用"
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:opacity-50"
-              >
-                <Wand2 className="h-3.5 w-3.5" />
-                整页重绘
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={!activeProject || generating}
-              onClick={() => activeProject && handleRunGenerate(activeProject.id, 'generate')}
-              className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-900 transition hover:bg-white disabled:opacity-50"
-            >
-              {generating ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  正在生成原型与 PRD（{elapsedSec}s）...
-                </>
-              ) : (
-                <>
-                  <Wand2 className="h-3.5 w-3.5" />
-                  生成初版原型与 PRD
-                </>
+
+              {showStyleConfig && (
+                <div className="space-y-2.5 border-t border-slate-800 p-2.5">
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-300">目标运行平台</span>
+                    <select
+                      value={targetPlatform}
+                      onChange={(e) => {
+                        const nextPlat = e.target.value as TargetPlatformId;
+                        setTargetPlatform(nextPlat);
+                        setViewport(getPlatformPreset(nextPlat).defaultViewport);
+                      }}
+                      className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-100 outline-none focus:border-indigo-500"
+                    >
+                      {TARGET_PLATFORM_PRESETS.map((plat) => (
+                        <option key={plat.id} value={plat.id} className="bg-slate-900 text-slate-100">
+                          {plat.name}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-[10px] text-slate-500">{currentPlatformPreset.tagline}</p>
+                  </div>
+
+                  <div className="border-t border-slate-800/80 pt-2">
+                    <span className="text-[11px] font-semibold text-slate-300">UI 视觉风格</span>
+                    <select
+                      value={uiStylePresetId}
+                      onChange={(e) => setUiStylePresetId(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-100 outline-none focus:border-indigo-500"
+                    >
+                      {UI_STYLE_PRESETS.map((preset) => (
+                        <option key={preset.id} value={preset.id} className="bg-slate-900 text-slate-100">
+                          {preset.name}
+                        </option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-[10px] text-slate-500">{currentStylePreset.tagline}</p>
+                    <input
+                      type="text"
+                      value={uiStyleCustom}
+                      onChange={(e) => setUiStyleCustom(e.target.value)}
+                      placeholder="可选：补充配色/字体/参考产品..."
+                      className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
+                    />
+                  </div>
+                </div>
               )}
-            </button>
-          )}
-        </div>
+            </div>
 
-        {/* 画布标注列表 */}
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
-            <span className="text-xs font-bold text-slate-200">
-              画布标注清单 ({openAnnotations.length} 待处理)
-            </span>
-            <span className="text-[11px] text-slate-400">已应用 {appliedAnnotations.length}</span>
+            <textarea
+              rows={2}
+              value={extraPrompt}
+              onChange={(e) => setExtraPrompt(e.target.value)}
+              placeholder={
+                activeProject?.initialPrompt
+                  ? `补充修改指令（例如：增加导出按钮 / 调整表单校验...）`
+                  : '输入你想生成或调整的功能描述...'
+              }
+              className="mt-2.5 w-full rounded-xl border border-slate-800 bg-slate-950 p-2.5 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 outline-none focus:border-indigo-500"
+            />
           </div>
 
-          <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
-            {!activeProject || activeProject.annotations.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/50 p-5 text-center text-xs text-slate-500">
-                点击顶部「开启标注模式」，再点击原型里的任意按钮或区域，即可在此留下修改批注。
-              </div>
-            ) : (
-              activeProject.annotations.map((ann) => {
-                const isSelected = selectedAnnotationId === ann.id;
-                const isApplied = ann.status === 'applied';
-                return (
-                  <div
-                    key={ann.id}
-                    onClick={() => {
-                      setSelectedAnnotationId(ann.id);
-                      setMainTab('prototype');
-                      iframeRef.current?.contentWindow?.postMessage({ type: 'FOCUS_PIN', pin: ann }, '*');
-                    }}
-                    className={`cursor-pointer rounded-xl border p-3 transition ${
-                      isSelected
-                        ? 'border-indigo-500 bg-indigo-500/10 ring-1 ring-indigo-500'
-                        : isApplied
-                          ? 'border-slate-800/70 bg-slate-950/30 opacity-70'
-                          : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold text-white ${
-                            isApplied ? 'bg-emerald-600' : ann.priority === 'must' ? 'bg-rose-600' : 'bg-indigo-600'
-                          }`}
-                        >
-                          #{ann.index}
-                        </span>
-                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
-                          {INTENT_LABEL[ann.intent]}
-                        </span>
-                        {isApplied && (
-                          <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-400">
-                            <CheckCircle2 className="h-3 w-3" />
-                            v{ann.appliedInVersion || activeProject.currentVersion} 已应用
-                          </span>
-                        )}
-                      </div>
+          {/* 画布标注列表 */}
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5">
+              <span className="text-xs font-bold text-slate-200">
+                画布标注清单 ({openAnnotations.length} 待处理)
+              </span>
+              <span className="text-[11px] text-slate-400">已应用 {appliedAnnotations.length}</span>
+            </div>
 
-                      <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                        {!isApplied && (
+            <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5">
+              {!activeProject || activeProject.annotations.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/50 p-5 text-center text-xs text-slate-500">
+                  点击顶部「开启标注」，再点原型任意元素，即可在此留下修改批注。
+                </div>
+              ) : (
+                activeProject.annotations.map((ann) => {
+                  const isSelected = selectedAnnotationId === ann.id;
+                  const isApplied = ann.status === 'applied';
+                  return (
+                    <div
+                      key={ann.id}
+                      onClick={() => {
+                        setSelectedAnnotationId(ann.id);
+                        setMainTab('prototype');
+                        iframeRef.current?.contentWindow?.postMessage({ type: 'FOCUS_PIN', pin: ann }, '*');
+                      }}
+                      className={`cursor-pointer rounded-xl border p-3 transition ${
+                        isSelected
+                          ? 'border-indigo-500 bg-indigo-500/10 ring-1 ring-indigo-500'
+                          : isApplied
+                            ? 'border-slate-800/70 bg-slate-950/30 opacity-70'
+                            : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold text-white ${
+                              isApplied ? 'bg-emerald-600' : ann.priority === 'must' ? 'bg-rose-600' : 'bg-indigo-600'
+                            }`}
+                          >
+                            #{ann.index}
+                          </span>
+                          <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+                            {INTENT_LABEL[ann.intent]}
+                          </span>
+                          {isApplied && (
+                            <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-400">
+                              <CheckCircle2 className="h-3 w-3" />
+                              v{ann.appliedInVersion || activeProject.currentVersion} 已应用
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                          {!isApplied && (
+                            <button
+                              type="button"
+                              disabled={generating}
+                              title="仅根据这一条标注局部重绘"
+                              onClick={() =>
+                                activeProject &&
+                                handleRunGenerate(activeProject.id, 'patch', '', undefined, [ann.id])
+                              }
+                              className="inline-flex items-center gap-0.5 rounded-md border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300 hover:bg-indigo-500/25 disabled:opacity-50"
+                            >
+                              <Zap className="h-2.5 w-2.5" />
+                              局部重绘
+                            </button>
+                          )}
                           <button
                             type="button"
-                            disabled={generating}
-                            title="仅根据这一条标注局部重绘"
-                            onClick={() =>
-                              activeProject &&
-                              handleRunGenerate(activeProject.id, 'patch', '', undefined, [ann.id])
-                            }
-                            className="inline-flex items-center gap-0.5 rounded-md border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300 hover:bg-indigo-500/25 disabled:opacity-50"
+                            title={isApplied ? '重新标为待处理' : '标为已应用'}
+                            onClick={() => handleToggleAnnotationStatus(ann.id)}
+                            className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-emerald-400"
                           >
-                            <Zap className="h-2.5 w-2.5" />
-                            局部重绘
+                            <CheckCircle2 className="h-3.5 w-3.5" />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          title={isApplied ? '重新标为待处理' : '标为已应用'}
-                          onClick={() => handleToggleAnnotationStatus(ann.id)}
-                          className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-emerald-400"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          title="删除标注"
-                          onClick={() => handleDeleteAnnotation(ann.id)}
-                          className="rounded p-1 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                          <button
+                            type="button"
+                            title="删除标注"
+                            onClick={() => handleDeleteAnnotation(ann.id)}
+                            className="rounded p-1 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="mt-1.5 truncate font-mono text-[10px] text-slate-500">
-                      {ann.elementText || ann.selector}
+                      <div className="mt-1.5 truncate font-mono text-[10px] text-slate-500">
+                        {ann.elementText || ann.selector}
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-slate-200">{ann.comment}</p>
                     </div>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-200">{ann.comment}</p>
-                  </div>
-                );
-              })
-            )}
-          </div>
+                  );
+                })
+              )}
+            </div>
 
-          <div className="border-t border-slate-800 bg-slate-950/60 p-4">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={!activeProject || generating || openAnnotations.length === 0}
-                onClick={() => activeProject && handleRunGenerate(activeProject.id, 'patch')}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
-              >
-                {generating ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    重绘中（{elapsedSec}s）...
-                  </>
-                ) : (
-                  <>
-                    <Zap className="h-3.5 w-3.5" />
-                    局部重绘（{openAnnotations.length} 条）
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                disabled={!activeProject || generating || openAnnotations.length === 0}
-                onClick={() => activeProject && handleRunGenerate(activeProject.id, 'regenerate')}
-                title="整体重新生成整页"
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                整页
-              </button>
+            {/* 底部唯一主执行区 */}
+            <div className="border-t border-slate-800 bg-slate-950/70 p-3.5">
+              <div className="mb-2 truncate text-[11px] text-slate-400">{effectiveScopeText}</div>
+
+              {hasInteractivePrototype ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!activeProject || generating || !canRunPatch}
+                    onClick={() => activeProject && handleRunGenerate(activeProject.id, 'patch')}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                  >
+                    {generating ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        重绘中（{elapsedSec}s）...
+                      </>
+                    ) : (
+                      <>
+                        <Zap className="h-3.5 w-3.5" />
+                        局部修改（快）
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!activeProject || generating}
+                    onClick={() => activeProject && handleRunGenerate(activeProject.id, 'regenerate')}
+                    title="切换目标平台、UI 视觉风格或大幅重构时使用"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Wand2 className="h-3.5 w-3.5" />
+                    整页重绘
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!activeProject || generating}
+                  onClick={() => activeProject && handleRunGenerate(activeProject.id, 'generate')}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500 disabled:opacity-50"
+                >
+                  {generating ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      正在生成初版（{elapsedSec}s）...
+                    </>
+                  ) : (
+                    <>
+                      <Wand2 className="h-4 w-4" />
+                      生成初版原型与 PRD
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           </div>
-        </div>
-      </aside>
+        </aside>
+      )}
 
       {/* 弹窗 */}
       {showSettings && (

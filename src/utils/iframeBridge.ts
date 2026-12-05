@@ -15,6 +15,7 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
   window.__prdStudioBridgeInstalled = true;
 
   var annotateMode = false;
+  var subtleMode = true;
   var currentPins = [];
   var hoveredEl = null;
 
@@ -114,8 +115,8 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
       var y = 0;
       if (target) {
         var r = target.getBoundingClientRect();
-        x = r.right - 8;
-        y = r.top + 8;
+        x = r.right + 2;
+        y = r.top - 8;
       } else {
         x = (pin.xPct / 100) * window.innerWidth;
         y = (pin.yPct / 100) * window.innerHeight;
@@ -131,8 +132,19 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
       badge.setAttribute('data-pin-id', pin.id);
       badge.textContent = '#' + pin.index;
       var bg = pin.status === 'applied' ? '#059669' : (pin.priority === 'must' ? '#e11d48' : '#4f46e5');
-      badge.style.cssText = 'position:fixed;pointer-events:auto;left:' + Math.max(8, Math.min(window.innerWidth - 32, x - 12)) + 'px;top:' + Math.max(8, Math.min(window.innerHeight - 32, y - 12)) + 'px;min-width:24px;height:24px;padding:0 6px;border-radius:999px;border:2px solid #fff;background:' + bg + ';color:#fff;font-size:11px;font-weight:700;cursor:pointer;box-shadow:0 3px 10px rgba(15,23,42,0.28);display:flex;align-items:center;justify-content:center;';
+      var sizeCss = subtleMode
+        ? 'min-width:20px;height:20px;padding:0 5px;font-size:10px;opacity:0.72;'
+        : 'min-width:24px;height:24px;padding:0 6px;font-size:11px;opacity:1;';
+      badge.style.cssText = 'position:fixed;pointer-events:auto;left:' + Math.max(6, Math.min(window.innerWidth - 28, x - 10)) + 'px;top:' + Math.max(6, Math.min(window.innerHeight - 28, y)) + 'px;' + sizeCss + 'border-radius:999px;border:1.5px solid rgba(255,255,255,0.92);background:' + bg + ';color:#fff;font-weight:700;cursor:pointer;box-shadow:0 3px 10px rgba(2,6,23,0.45);display:flex;align-items:center;justify-content:center;transition:opacity 120ms ease, transform 120ms ease;';
       badge.title = pin.comment || '';
+      badge.addEventListener('mouseenter', function() {
+        badge.style.opacity = '1';
+        badge.style.transform = 'scale(1.08)';
+      });
+      badge.addEventListener('mouseleave', function() {
+        badge.style.opacity = subtleMode ? '0.72' : '1';
+        badge.style.transform = 'scale(1)';
+      });
       badge.addEventListener('click', function(ev) {
         ev.preventDefault();
         ev.stopPropagation();
@@ -209,6 +221,7 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
       }
     } else if (msg.type === 'RENDER_PINS') {
       currentPins = Array.isArray(msg.pins) ? msg.pins : [];
+      if (typeof msg.subtle === 'boolean') subtleMode = msg.subtle;
       renderPins();
     } else if (msg.type === 'FOCUS_PIN') {
       focusPin(msg.pin);

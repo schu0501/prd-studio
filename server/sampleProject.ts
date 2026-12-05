@@ -86,62 +86,62 @@ export function createSampleProject(): PrdProject {
 `;
 
   const prototypeHtml = `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>风控审批后台（示例）</title>
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body class="bg-slate-50 text-slate-900 min-h-screen">
-  <div class="max-w-6xl mx-auto px-6 py-6 space-y-6">
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
+  <div class="max-w-6xl mx-auto px-6 py-6 space-y-5">
     <!-- 顶部栏 -->
-    <header class="flex flex-wrap items-center justify-between gap-4 bg-white border border-slate-200 rounded-2xl px-6 py-4 shadow-sm">
+    <header class="flex flex-wrap items-center justify-between gap-4 bg-slate-900/90 border border-slate-800 rounded-2xl px-6 py-4 shadow-lg shadow-black/20">
       <div>
-        <div class="flex items-center gap-2">
-          <span class="inline-flex h-2.5 w-2.5 rounded-full bg-indigo-600"></span>
-          <h1 class="text-lg font-bold text-slate-900">风控审批工作台</h1>
-          <span class="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-xs font-medium text-amber-700">示例交互原型</span>
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex h-2.5 w-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
+          <h1 class="text-lg font-bold text-slate-100">风控审批工作台</h1>
+          <span class="rounded-full bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 text-xs font-medium text-amber-300">示例交互原型</span>
         </div>
-        <p class="text-xs text-slate-500 mt-1">支持真实搜索筛选、Tab 切换、通过/驳回弹窗交互 · 点击工作台顶部「标注模式」可对任意元素打标</p>
+        <p class="text-xs text-slate-400 mt-1">支持真实搜索筛选、Tab 切换、通过/驳回弹窗交互 · 点击工作台顶部「开启标注模式」可对任意元素打标</p>
       </div>
       <div class="flex items-center gap-2" id="role-badge">
-        <span class="text-xs text-slate-500">当前视角：</span>
-        <span class="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-800">风控主管（可审批）</span>
+        <span class="text-xs text-slate-400">当前视角：</span>
+        <span class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-1.5 text-xs font-semibold text-cyan-300">风控主管（可审批）</span>
       </div>
     </header>
 
     <!-- KPI 卡片 -->
     <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
-      <div class="bg-white border border-slate-200 rounded-xl p-5">
-        <div class="text-xs font-medium text-slate-500">待审批高风险单据</div>
-        <div id="kpi-pending" class="mt-2 text-2xl font-bold text-rose-600">2</div>
-        <div class="mt-1 text-xs text-slate-400">SLA：15 分钟内处理</div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <div class="text-xs font-medium text-slate-400">待审批高风险单据</div>
+        <div id="kpi-pending" class="mt-2 text-2xl font-bold font-mono tabular-nums text-rose-400">2</div>
+        <div class="mt-1 text-xs text-slate-500">SLA：15 分钟内处理</div>
       </div>
-      <div class="bg-white border border-slate-200 rounded-xl p-5">
-        <div class="text-xs font-medium text-slate-500">今日已拦截金额</div>
-        <div class="mt-2 text-2xl font-bold text-slate-900">¥ 128,400</div>
-        <div class="mt-1 text-xs text-emerald-600">较昨日拦截率 +6.2%</div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <div class="text-xs font-medium text-slate-400">今日已拦截金额</div>
+        <div class="mt-2 text-2xl font-bold font-mono tabular-nums text-slate-100">¥ 128,400</div>
+        <div class="mt-1 text-xs text-emerald-400">较昨日拦截率 +6.2%</div>
       </div>
-      <div class="bg-white border border-slate-200 rounded-xl p-5">
-        <div class="text-xs font-medium text-slate-500">已处理记录</div>
-        <div id="kpi-done" class="mt-2 text-2xl font-bold text-slate-900">2</div>
-        <div class="mt-1 text-xs text-slate-400">含自动放行与人工审核</div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+        <div class="text-xs font-medium text-slate-400">已处理记录</div>
+        <div id="kpi-done" class="mt-2 text-2xl font-bold font-mono tabular-nums text-slate-100">2</div>
+        <div class="mt-1 text-xs text-slate-500">含自动放行与人工审核</div>
       </div>
     </section>
 
     <!-- Tab 与筛选工具条 -->
-    <section class="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3.5">
-        <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-lg" id="tab-group">
-          <button data-tab="pending" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-md bg-white text-slate-900 shadow-sm">待审批队列</button>
-          <button data-tab="processed" class="tab-btn px-3 py-1.5 text-xs font-medium rounded-md text-slate-600 hover:text-slate-900">已处理记录</button>
-          <button data-tab="rules" class="tab-btn px-3 py-1.5 text-xs font-medium rounded-md text-slate-600 hover:text-slate-900">风控规则总览</button>
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-lg shadow-black/20">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-3.5">
+        <div class="flex items-center gap-1 bg-slate-950 border border-slate-800 p-1 rounded-lg" id="tab-group">
+          <button data-tab="pending" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-md bg-slate-800 text-slate-100 shadow-sm">待审批队列</button>
+          <button data-tab="processed" class="tab-btn px-3 py-1.5 text-xs font-medium rounded-md text-slate-400 hover:text-slate-200">已处理记录</button>
+          <button data-tab="rules" class="tab-btn px-3 py-1.5 text-xs font-medium rounded-md text-slate-400 hover:text-slate-200">风控规则总览</button>
         </div>
 
         <div class="flex flex-wrap items-center gap-2.5" id="filter-bar">
-          <input id="search-input" type="text" placeholder="搜索单号或商户名..." class="w-52 rounded-lg border border-slate-200 px-3 py-1.5 text-xs outline-none focus:border-indigo-500" />
-          <select id="risk-select" class="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-indigo-500">
+          <input id="search-input" type="text" placeholder="搜索单号或商户名..." class="w-52 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 outline-none focus:border-cyan-500" />
+          <select id="risk-select" class="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 outline-none focus:border-cyan-500">
             <option value="all">全部风险等级</option>
             <option value="high">高风险</option>
             <option value="medium">中风险</option>
@@ -151,12 +151,12 @@ export function createSampleProject(): PrdProject {
       </div>
 
       <!-- Toast 提示 -->
-      <div id="toast-box" class="hidden mx-5 mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-800"></div>
+      <div id="toast-box" class="hidden mx-5 mt-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-medium text-emerald-300"></div>
 
       <!-- 列表视图 -->
       <div id="table-panel" class="overflow-x-auto">
         <table class="w-full text-left text-sm">
-          <thead class="bg-slate-50 text-xs text-slate-500 border-b border-slate-200">
+          <thead class="bg-slate-950/60 text-xs text-slate-400 border-b border-slate-800">
             <tr>
               <th class="px-5 py-3 font-medium">单号 / 商户</th>
               <th class="px-5 py-3 font-medium">触发规则</th>
@@ -166,34 +166,34 @@ export function createSampleProject(): PrdProject {
               <th class="px-5 py-3 font-medium text-right">操作</th>
             </tr>
           </thead>
-          <tbody id="order-tbody" class="divide-y divide-slate-100"></tbody>
+          <tbody id="order-tbody" class="divide-y divide-slate-800/80"></tbody>
         </table>
       </div>
 
       <!-- 规则总览 Tab 内容 -->
       <div id="rules-panel" class="hidden p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div class="rounded-xl border border-slate-200 p-4">
-          <div class="text-sm font-semibold text-slate-900">RULE-01 · 单笔大额异动拦截</div>
-          <p class="mt-1 text-xs text-slate-500">单笔出款超过 ¥50,000 且收款账户首次绑定时，强制进入人工复核队列。</p>
+        <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+          <div class="text-sm font-semibold text-slate-100">RULE-01 · 单笔大额异动拦截</div>
+          <p class="mt-1 text-xs text-slate-400">单笔出款超过 ¥50,000 且收款账户首次绑定时，强制进入人工复核队列。</p>
         </div>
-        <div class="rounded-xl border border-slate-200 p-4">
-          <div class="text-sm font-semibold text-slate-900">RULE-02 · 高频重试风控</div>
-          <p class="mt-1 text-xs text-slate-500">10 分钟内连续失败超过 5 次触发临时冻结，需风控主管审批解锁。</p>
+        <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+          <div class="text-sm font-semibold text-slate-100">RULE-02 · 高频重试风控</div>
+          <p class="mt-1 text-xs text-slate-400">10 分钟内连续失败超过 5 次触发临时冻结，需风控主管审批解锁。</p>
         </div>
       </div>
     </section>
   </div>
 
   <!-- 驳回原因弹窗 -->
-  <div id="reject-modal" class="hidden fixed inset-0 bg-slate-900/40 flex items-center justify-center p-4 z-30">
-    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl">
-      <h3 class="text-base font-bold text-slate-900">填写驳回原因</h3>
-      <p id="reject-target-label" class="text-xs text-slate-500 mt-1"></p>
-      <textarea id="reject-reason-input" rows="3" placeholder="请输入至少 5 个字的驳回理由..." class="mt-3 w-full rounded-lg border border-slate-200 p-3 text-sm outline-none focus:border-indigo-500"></textarea>
-      <p id="reject-error" class="hidden mt-1.5 text-xs text-rose-600">驳回原因至少需要 5 个字符。</p>
+  <div id="reject-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-30 backdrop-blur-xs">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl">
+      <h3 class="text-base font-bold text-slate-100">填写驳回原因</h3>
+      <p id="reject-target-label" class="text-xs text-slate-400 mt-1"></p>
+      <textarea id="reject-reason-input" rows="3" placeholder="请输入至少 5 个字的驳回理由..." class="mt-3 w-full rounded-lg border border-slate-700 bg-slate-950 p-3 text-sm text-slate-100 placeholder:text-slate-500 outline-none focus:border-cyan-500"></textarea>
+      <p id="reject-error" class="hidden mt-1.5 text-xs text-rose-400">驳回原因至少需要 5 个字符。</p>
       <div class="mt-4 flex justify-end gap-2">
-        <button id="reject-cancel-btn" class="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50">取消</button>
-        <button id="reject-confirm-btn" class="rounded-lg bg-rose-600 px-4 py-2 text-xs font-medium text-white hover:bg-rose-700">确认驳回</button>
+        <button id="reject-cancel-btn" class="rounded-lg border border-slate-700 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800">取消</button>
+        <button id="reject-confirm-btn" class="rounded-lg bg-rose-600 px-4 py-2 text-xs font-medium text-white hover:bg-rose-500">确认驳回</button>
       </div>
     </div>
   </div>
@@ -211,15 +211,15 @@ export function createSampleProject(): PrdProject {
     let rejectingId = null;
 
     const riskBadge = {
-      high: '<span class="rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-xs font-medium text-rose-700">高风险</span>',
-      medium: '<span class="rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-xs font-medium text-amber-700">中风险</span>',
-      low: '<span class="rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-xs font-medium text-slate-600">低风险</span>'
+      high: '<span class="rounded-full bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-xs font-medium text-rose-300">高风险</span>',
+      medium: '<span class="rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-xs font-medium text-amber-300">中风险</span>',
+      low: '<span class="rounded-full bg-slate-800 border border-slate-700 px-2 py-0.5 text-xs font-medium text-slate-300">低风险</span>'
     };
 
     const statusBadge = {
-      pending: '<span class="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-medium text-indigo-700">待审批</span>',
-      approved: '<span class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700">已通过</span>',
-      rejected: '<span class="rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-medium text-rose-700">已驳回</span>'
+      pending: '<span class="rounded-full bg-indigo-500/15 border border-indigo-500/30 px-2.5 py-0.5 text-xs font-medium text-indigo-300">待审批</span>',
+      approved: '<span class="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-xs font-medium text-emerald-300">已通过</span>',
+      rejected: '<span class="rounded-full bg-rose-500/15 border border-rose-500/30 px-2.5 py-0.5 text-xs font-medium text-rose-300">已驳回</span>'
     };
 
     function showToast(msg) {
@@ -237,8 +237,8 @@ export function createSampleProject(): PrdProject {
       document.querySelectorAll('.tab-btn').forEach(btn => {
         const isOn = btn.dataset.tab === activeTab;
         btn.className = isOn
-          ? 'tab-btn px-3 py-1.5 text-xs font-semibold rounded-md bg-white text-slate-900 shadow-sm'
-          : 'tab-btn px-3 py-1.5 text-xs font-medium rounded-md text-slate-600 hover:text-slate-900';
+          ? 'tab-btn px-3 py-1.5 text-xs font-semibold rounded-md bg-slate-800 text-slate-100 shadow-sm'
+          : 'tab-btn px-3 py-1.5 text-xs font-medium rounded-md text-slate-400 hover:text-slate-200';
       });
 
       document.getElementById('kpi-pending').textContent = String(orders.filter(o => o.status === 'pending' && o.risk === 'high').length);
@@ -267,24 +267,24 @@ export function createSampleProject(): PrdProject {
 
       const tbody = document.getElementById('order-tbody');
       if (list.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-10 text-center text-xs text-slate-400">当前筛选条件下暂无记录</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-10 text-center text-xs text-slate-500">当前筛选条件下暂无记录</td></tr>';
         return;
       }
 
       tbody.innerHTML = list.map(o => \`
-        <tr class="hover:bg-slate-50">
+        <tr class="hover:bg-slate-800/40">
           <td class="px-5 py-3.5">
-            <div class="font-medium text-slate-900">\${o.applicant}</div>
-            <div class="text-xs text-slate-400 font-mono">\${o.id}</div>
+            <div class="font-medium text-slate-100">\${o.applicant}</div>
+            <div class="text-xs text-slate-500 font-mono">\${o.id}</div>
           </td>
-          <td class="px-5 py-3.5 text-xs text-slate-600">\${o.rule}\${o.note ? '<div class="text-slate-400 mt-0.5">备注：' + o.note + '</div>' : ''}</td>
-          <td class="px-5 py-3.5 font-semibold text-slate-900">¥ \${o.amount.toLocaleString()}</td>
+          <td class="px-5 py-3.5 text-xs text-slate-300">\${o.rule}\${o.note ? '<div class="text-slate-400 mt-0.5">备注：' + o.note + '</div>' : ''}</td>
+          <td class="px-5 py-3.5 font-semibold font-mono tabular-nums text-slate-100">¥ \${o.amount.toLocaleString()}</td>
           <td class="px-5 py-3.5">\${riskBadge[o.risk]}</td>
           <td class="px-5 py-3.5">\${statusBadge[o.status]}</td>
           <td class="px-5 py-3.5 text-right">
             \${o.status === 'pending'
-              ? '<div class="inline-flex gap-1.5"><button onclick="approveOrder(\\'' + o.id + '\\')" class="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-700">通过</button><button onclick="openReject(\\'' + o.id + '\\')" class="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100">驳回</button></div>'
-              : '<span class="text-xs text-slate-400">已归档</span>'}
+              ? '<div class="inline-flex gap-1.5"><button onclick="approveOrder(\\'' + o.id + '\\')" class="rounded-md bg-emerald-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-500">通过</button><button onclick="openReject(\\'' + o.id + '\\')" class="rounded-md border border-rose-500/30 bg-rose-500/15 px-2.5 py-1 text-xs font-medium text-rose-300 hover:bg-rose-500/25">驳回</button></div>'
+              : '<span class="text-xs text-slate-500">已归档</span>'}
           </td>
         </tr>
       \`).join('');
@@ -346,6 +346,9 @@ export function createSampleProject(): PrdProject {
     id: 'sample-risk-console',
     name: '风控审批后台（示例）',
     initialPrompt: '设计一个风控审批后台，支持待审批队列、已处理记录、风险等级筛选，以及通过与必填原因的驳回弹窗。',
+    targetPlatform: 'web',
+    uiStylePresetId: 'dark-terminal',
+    uiStyleCustom: '',
     currentVersion: 1,
     updatedAt: now,
     prdMarkdown,
