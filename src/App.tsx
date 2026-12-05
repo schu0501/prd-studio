@@ -153,6 +153,36 @@ export default function App() {
   }, [fetchProjectList, showToast]);
 
   useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/llm/config');
+        if (!res.ok) return;
+        const data = (await res.json()) as { config?: LlmConfig | null };
+        if (cancelled) return;
+        if (data.config) {
+          setLlmConfig(data.config);
+          saveLlmConfig(data.config);
+        } else {
+          const local = loadLlmConfig();
+          if (isLlmReady(local)) {
+            await fetch('/api/llm/config', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ config: local }),
+            }).catch(() => {});
+          }
+        }
+      } catch {
+        // 离线或初始化失败时回退使用浏览器本地缓存
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     if (!activeProject) return;
     const plat = activeProject.targetPlatform || DEFAULT_TARGET_PLATFORM_ID;
     setTargetPlatform(plat);
@@ -1149,10 +1179,23 @@ export default function App() {
       {showSettings && (
         <SettingsModal
           initialConfig={llmConfig}
-          onSave={(next) => {
+          onSave={async (next) => {
             saveLlmConfig(next);
             setLlmConfig(next);
-            showToast('success', `模型设置已保存（${next.model}）`);
+            try {
+              const res = await fetch('/api/llm/config', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ config: next }),
+              });
+              if (!res.ok) throw new Error('写入本地磁盘失败');
+              showToast('success', `模型设置已持久化到本地磁盘（${next.model}）`);
+            } catch (err) {
+              showToast(
+                'info',
+                `已暂存当前浏览器，但磁盘持久化失败：${err instanceof Error ? err.message : '未知错误'}`
+              );
+            }
           }}
           onClose={() => setShowSettings(false)}
         />

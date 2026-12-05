@@ -6,3 +6,4 @@ dist/
 .DS_Store
 workspace/
 .prd-studio*.log
+.llm-config.json

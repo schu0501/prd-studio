@@ -14,9 +14,11 @@ import {
   enqueueProjectOp,
   getWorkspaceRoot,
   isAllowedLocalHost,
+  readLocalLlmConfig,
   resolveProjectDir,
   slugifyProjectName,
   writeFileAtomic,
+  writeLocalLlmConfig,
 } from './workspaceStore';
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
@@ -219,6 +221,34 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
 
             const saved = await persistProject(project);
             sendJson(res, 201, { project: saved });
+            return;
+          }
+
+          if (method === 'GET' && urlPath === '/llm/config') {
+            const config = await readLocalLlmConfig();
+            sendJson(res, 200, { config });
+            return;
+          }
+
+          if (method === 'PUT' && urlPath === '/llm/config') {
+            const body = await readJsonBody<{ config?: Partial<LlmConfig> }>(req);
+            const raw = body.config;
+            if (
+              !raw ||
+              (raw.provider !== 'gemini' && raw.provider !== 'openai-compatible') ||
+              typeof raw.model !== 'string'
+            ) {
+              sendJson(res, 400, { error: '非法的模型配置参数。' });
+              return;
+            }
+            const saved = await writeLocalLlmConfig({
+              presetId: typeof raw.presetId === 'string' ? raw.presetId : 'custom',
+              provider: raw.provider,
+              baseUrl: typeof raw.baseUrl === 'string' ? raw.baseUrl : '',
+              apiKey: typeof raw.apiKey === 'string' ? raw.apiKey : '',
+              model: raw.model,
+            });
+            sendJson(res, 200, { ok: true, config: saved });
             return;
           }
 

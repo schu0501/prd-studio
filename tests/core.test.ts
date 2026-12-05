@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { applySearchReplacePatches, parseLlmOutput, parseModulesJson } from '../server/llmClient.ts';
-import { assertSafeHttpUrl, isAllowedLocalHost, resolveProjectDir } from '../server/workspaceStore.ts';
+import {
+  assertSafeHttpUrl,
+  isAllowedLocalHost,
+  readLocalLlmConfig,
+  resolveProjectDir,
+  writeLocalLlmConfig,
+} from '../server/workspaceStore.ts';
 import type { PrdProject } from '../src/types.ts';
 import { ensureLocalTailwindAndBaseCss, injectAnnotationBridge } from '../src/utils/iframeBridge.ts';
 import { buildFullPrdMarkdown, buildStandaloneExportHtml } from '../src/utils/prdExport.ts';
@@ -176,4 +184,28 @@ test('buildFullPrdMarkdown includes modules and only open annotations', () => {
   assert.ok(full.includes('### M1 · 核心表格（常驻主模块）'));
   assert.ok(full.includes('需要二次确认'));
   assert.ok(!full.includes('已经修改完成'));
+});
+
+test('writeLocalLlmConfig and readLocalLlmConfig persist config atomically on disk', async () => {
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'prd-studio-test-'));
+  try {
+    assert.equal(await readLocalLlmConfig(tempRoot), null);
+    await writeLocalLlmConfig(
+      {
+        presetId: 'gemini',
+        provider: 'gemini',
+        baseUrl: 'https://generativelanguage.googleapis.com',
+        apiKey: 'dummy-test-key',
+        model: 'gemini-2.5-flash',
+      },
+      tempRoot
+    );
+    const loaded = await readLocalLlmConfig(tempRoot);
+    assert.ok(loaded);
+    assert.equal(loaded.provider, 'gemini');
+    assert.equal(loaded.model, 'gemini-2.5-flash');
+    assert.equal(loaded.apiKey, 'dummy-test-key');
+  } finally {
+    await fs.rm(tempRoot, { recursive: true, force: true });
+  }
 });

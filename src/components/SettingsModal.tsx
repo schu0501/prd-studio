@@ -155,7 +155,7 @@ export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalP
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-base font-bold text-slate-100">模型 API 设置</h2>
-            <p className="mt-0.5 text-xs text-slate-400">密钥仅保存在当前浏览器本地，由本地工作台服务端直接转发请求，不经过第三方平台。</p>
+            <p className="mt-0.5 text-xs text-slate-400">密钥持久化在本地 workspace/.llm-config.json（已加入 .gitignore），换浏览器或清缓存不会丢失，请求仅由本地服务转发。</p>
           </div>
           <button
             type="button"

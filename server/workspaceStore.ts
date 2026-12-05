@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { LlmConfig } from '../src/types';
 
 export const PROJECT_ID_RE = /^[a-z0-9][a-z0-9-_]{0,63}$/;
 
@@ -76,4 +77,48 @@ export function enqueueProjectOp<T>(projectId: string, op: () => Promise<T>): Pr
   });
   projectQueues.set(projectId, settled);
   return next;
+}
+
+export function getLlmConfigPath(cwd = process.cwd()): string {
+  return path.join(getWorkspaceRoot(cwd), '.llm-config.json');
+}
+
+export async function readLocalLlmConfig(cwd = process.cwd()): Promise<LlmConfig | null> {
+  try {
+    const raw = await fs.readFile(getLlmConfigPath(cwd), 'utf8');
+    const parsed = JSON.parse(raw) as Partial<LlmConfig>;
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      (parsed.provider !== 'gemini' && parsed.provider !== 'openai-compatible') ||
+      typeof parsed.model !== 'string'
+    ) {
+      return null;
+    }
+    return {
+      presetId: typeof parsed.presetId === 'string' ? parsed.presetId : 'custom',
+      provider: parsed.provider,
+      baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
+      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
+      model: parsed.model,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function writeLocalLlmConfig(config: LlmConfig, cwd = process.cwd()): Promise<LlmConfig> {
+  const normalized: LlmConfig = {
+    presetId: String(config.presetId || 'custom'),
+    provider: config.provider,
+    baseUrl: String(config.baseUrl || ''),
+    apiKey: String(config.apiKey || ''),
+    model: String(config.model || ''),
+  };
+  return enqueueProjectOp('__llm_config__', async () => {
+    const filePath = getLlmConfigPath(cwd);
+    await fs.mkdir(path.dirname(filePath), { recursive: true });
+    await writeFileAtomic(filePath, JSON.stringify(normalized, null, 2));
+    return normalized;
+  });
 }
