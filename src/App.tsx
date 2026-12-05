@@ -8,6 +8,7 @@ import {
   Loader2,
   Monitor,
   MousePointerClick,
+  Palette,
   Plus,
   RefreshCw,
   Save,
@@ -37,6 +38,7 @@ import {
   type PickedElementPayload,
 } from './utils/iframeBridge';
 import { isLlmReady, loadLlmConfig, saveLlmConfig } from './utils/llmPresets';
+import { DEFAULT_UI_STYLE_PRESET_ID, UI_STYLE_PRESETS } from './utils/uiStylePresets';
 
 type MainTab = 'prototype' | 'prd' | 'export';
 type ViewportSize = 'desktop' | 'tablet' | 'mobile';
@@ -68,6 +70,8 @@ export default function App() {
   const [savingPrd, setSavingPrd] = useState(false);
 
   const [extraPrompt, setExtraPrompt] = useState('');
+  const [uiStylePresetId, setUiStylePresetId] = useState(DEFAULT_UI_STYLE_PRESET_ID);
+  const [uiStyleCustom, setUiStyleCustom] = useState('');
   const [generating, setGenerating] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [banner, setBanner] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(null);
@@ -114,6 +118,12 @@ export default function App() {
       })
       .finally(() => setLoadingProject(false));
   }, [fetchProjectList, showToast]);
+
+  useEffect(() => {
+    if (!activeProject) return;
+    setUiStylePresetId(activeProject.uiStylePresetId || DEFAULT_UI_STYLE_PRESET_ID);
+    setUiStyleCustom(activeProject.uiStyleCustom || '');
+  }, [activeProject?.id, activeProject?.uiStylePresetId, activeProject?.uiStyleCustom]);
 
   useEffect(() => {
     if (!generating) {
@@ -209,7 +219,12 @@ export default function App() {
     }
   };
 
-  const handleRunGenerate = async (projectId: string, mode: 'generate' | 'regenerate', instruction?: string) => {
+  const handleRunGenerate = async (
+    projectId: string,
+    mode: 'generate' | 'regenerate',
+    instruction?: string,
+    styleOverride?: { presetId: string; custom: string }
+  ) => {
     if (!llmReady) {
       setShowSettings(true);
       showToast('info', '请先配置模型 API Key 或选择本地 Ollama 后再生成原型。');
@@ -226,6 +241,8 @@ export default function App() {
           projectId,
           mode,
           extraInstruction: instruction ?? extraPrompt,
+          uiStylePresetId: styleOverride?.presetId ?? uiStylePresetId,
+          uiStyleCustom: styleOverride?.custom ?? uiStyleCustom,
           llmConfig,
         }),
       });
@@ -248,13 +265,24 @@ export default function App() {
     }
   };
 
-  const handleCreateProject = async (payload: { name: string; initialPrompt: string; generateNow: boolean }) => {
+  const handleCreateProject = async (payload: {
+    name: string;
+    initialPrompt: string;
+    uiStylePresetId: string;
+    uiStyleCustom: string;
+    generateNow: boolean;
+  }) => {
     setShowNewProject(false);
     try {
       const res = await fetch('/api/projects', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: payload.name, initialPrompt: payload.initialPrompt }),
+        body: JSON.stringify({
+          name: payload.name,
+          initialPrompt: payload.initialPrompt,
+          uiStylePresetId: payload.uiStylePresetId,
+          uiStyleCustom: payload.uiStyleCustom,
+        }),
       });
       const data = (await res.json()) as { project?: PrdProject; error?: string };
       if (!res.ok || !data.project) throw new Error(data.error || '创建失败');
@@ -267,7 +295,10 @@ export default function App() {
       await fetchProjectList(data.project.id);
 
       if (payload.generateNow) {
-        await handleRunGenerate(data.project.id, 'generate', payload.initialPrompt);
+        await handleRunGenerate(data.project.id, 'generate', payload.initialPrompt, {
+          presetId: payload.uiStylePresetId,
+          custom: payload.uiStyleCustom,
+        });
       } else {
         showToast('success', `已创建项目「${data.project.name}」`);
       }
@@ -663,6 +694,44 @@ export default function App() {
                 v{activeProject.currentVersion}
               </span>
             )}
+          </div>
+
+          <div className="mt-2.5 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1 text-[11px] font-semibold text-slate-700">
+                <Palette className="h-3.5 w-3.5 text-indigo-600" />
+                UI 视觉风格
+              </span>
+              <div className="flex items-center gap-1">
+                {(UI_STYLE_PRESETS.find((p) => p.id === uiStylePresetId) ?? UI_STYLE_PRESETS[0]).swatches.map(
+                  (hex) => (
+                    <span
+                      key={hex}
+                      className="h-2.5 w-2.5 rounded-full border border-slate-300"
+                      style={{ backgroundColor: hex }}
+                    />
+                  )
+                )}
+              </div>
+            </div>
+            <select
+              value={uiStylePresetId}
+              onChange={(e) => setUiStylePresetId(e.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-indigo-500"
+            >
+              {UI_STYLE_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.name}（{preset.tagline}）
+                </option>
+              ))}
+            </select>
+            <input
+              type="text"
+              value={uiStyleCustom}
+              onChange={(e) => setUiStyleCustom(e.target.value)}
+              placeholder="可选：补充配色/字体/参考风格，切换后点下方生成即可换肤"
+              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] outline-none focus:border-indigo-500"
+            />
           </div>
 
           <textarea

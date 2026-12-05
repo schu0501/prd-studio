@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Plugin } from 'vite';
 import type { LlmConfig, PrdProject, PrdProjectSummary } from '../src/types';
+import { DEFAULT_UI_STYLE_PRESET_ID, formatUiStyleSpec } from '../src/utils/uiStylePresets';
 import { fetchAvailableModels, generateWithLlm, testLlmConnection } from './llmClient';
 import { createSampleProject, createStarterPrdMarkdown, createStarterPrototypeHtml } from './sampleProject';
 
@@ -160,13 +161,20 @@ export function prdStudioApiPlugin(): Plugin {
           }
 
           if (method === 'POST' && urlPath === '/projects') {
-            const body = await readJsonBody<{ name?: string; initialPrompt?: string }>(req);
+            const body = await readJsonBody<{
+              name?: string;
+              initialPrompt?: string;
+              uiStylePresetId?: string;
+              uiStyleCustom?: string;
+            }>(req);
             const name = (body.name || '').trim();
             if (!name) {
               sendJson(res, 400, { error: '项目名称不能为空。' });
               return;
             }
             const initialPrompt = (body.initialPrompt || '').trim();
+            const uiStylePresetId = body.uiStylePresetId || DEFAULT_UI_STYLE_PRESET_ID;
+            const uiStyleCustom = (body.uiStyleCustom || '').trim();
             const id = slugifyProjectName(name);
             const now = new Date().toISOString();
             const prdMarkdown = createStarterPrdMarkdown(name, initialPrompt);
@@ -176,6 +184,8 @@ export function prdStudioApiPlugin(): Plugin {
               id,
               name,
               initialPrompt,
+              uiStylePresetId,
+              uiStyleCustom,
               currentVersion: 1,
               updatedAt: now,
               prdMarkdown,
@@ -225,6 +235,8 @@ export function prdStudioApiPlugin(): Plugin {
               projectId?: string;
               mode?: 'generate' | 'regenerate';
               extraInstruction?: string;
+              uiStylePresetId?: string;
+              uiStyleCustom?: string;
               llmConfig?: LlmConfig;
             }>(req);
 
@@ -236,11 +248,15 @@ export function prdStudioApiPlugin(): Plugin {
             const project = await readProjectFromDisk(body.projectId);
             const openAnnotations = project.annotations.filter((a) => a.status === 'open');
             const mode = body.mode || (openAnnotations.length > 0 ? 'regenerate' : 'generate');
+            const nextStylePresetId = body.uiStylePresetId ?? project.uiStylePresetId ?? DEFAULT_UI_STYLE_PRESET_ID;
+            const nextStyleCustom = body.uiStyleCustom ?? project.uiStyleCustom ?? '';
+            const uiStyleSpec = formatUiStyleSpec(nextStylePresetId, nextStyleCustom);
 
             const generated = await generateWithLlm({
               mode,
               projectName: project.name,
               initialPrompt: project.initialPrompt,
+              uiStyleSpec,
               extraInstruction: body.extraInstruction,
               currentPrdMarkdown: project.prdMarkdown,
               currentPrototypeHtml: project.prototypeHtml,
@@ -253,6 +269,8 @@ export function prdStudioApiPlugin(): Plugin {
 
             const updatedProject: PrdProject = {
               ...project,
+              uiStylePresetId: nextStylePresetId,
+              uiStyleCustom: nextStyleCustom,
               currentVersion: nextVersion,
               updatedAt: now,
               prdMarkdown: generated.prdMarkdown,

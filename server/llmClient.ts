@@ -4,6 +4,7 @@ export interface GenerateWithLlmInput {
   mode: 'generate' | 'regenerate';
   projectName: string;
   initialPrompt: string;
+  uiStyleSpec?: string;
   extraInstruction?: string;
   currentPrdMarkdown: string;
   currentPrototypeHtml: string;
@@ -24,13 +25,13 @@ const SYSTEM_PROMPT = `你是一位资深的 Web 全栈产品架构师与前端�
 
 【HTML 原型硬性要求】
 - 必须是完整可独立运行的单文件 HTML（从 <!doctype html> 到 </html>）。
-- 引入 Tailwind CSS CDN（<script src="https://cdn.tailwindcss.com"></script>），配色克制专业（Slate/Indigo/Emerald/Rose 等现代 SaaS 风格）。
+- 引入 Tailwind CSS CDN（<script src="https://cdn.tailwindcss.com"></script>），严格遵循用户提供的【指定 UI 视觉风格】规范（若未指定则默认采用现代极简 SaaS 浅色风格）。
 - 必须包含真实可用的前端交互状态：用原生 <script> 驱动假数据列表、搜索/筛选、Tab 切换、弹窗表单、必填校验、操作 Toast 反馈等，不要只做静态假图。
 - 不要在原型中伪造网络请求报错或引用本地不存在的资源。
 - 若有多页面/多模块，优先在单页内用左侧边栏或顶部 Tab 实现丝滑切换，保证全部在同一个 HTML 中可点击跑通。
 
 【PRD 文档硬性要求】
-- 使用清晰中文 Markdown，至少包含：1. 产品概览与目标；2. 角色与权限矩阵；3. 页面交互与四态规范（正常态/空态/加载态/错误态）；4. 核心数据模型与接口草案；5. 安全与防重放/幂等要求。
+- 使用清晰中文 Markdown，至少包含：1. 产品概览与目标；2. 视觉设计规范（记录当前使用的色彩体系、圆角/密度与风格基调）；3. 角色与权限矩阵；4. 页面交互与四态规范（正常态/空态/加载态/错误态）；5. 核心数据模型与接口草案；6. 安全与防重放/幂等要求。
 
 【输出格式硬性要求（必须严格遵守）】
 严禁使用 JSON 包裹 HTML，必须按如下三个 XML 标签块原样输出，不要输出任何标签外的解释文字：
@@ -51,6 +52,7 @@ function buildUserPrompt(input: GenerateWithLlmInput): string {
     return [
       `请为项目「${input.projectName}」生成初版可交互原型与结构化 PRD。`,
       `【核心需求描述】\n${input.initialPrompt || '未填写详细描述，请按项目名称构建一个合理的中后台业务原型。'}`,
+      input.uiStyleSpec?.trim() ? `【指定 UI 视觉风格】\n${input.uiStyleSpec.trim()}` : '',
       input.extraInstruction?.trim() ? `【补充指令】\n${input.extraInstruction.trim()}` : '',
     ]
       .filter(Boolean)
@@ -65,10 +67,13 @@ function buildUserPrompt(input: GenerateWithLlmInput): string {
               `- 标注 #${a.index} [${a.priority === 'must' ? '必须修改' : '建议优化'} / ${a.intent}] 目标元素 \`${a.selector}\`（文本：「${a.elementText || a.tagName}」，位置 ${a.xPct}%,${a.yPct}%）：${a.comment}`
           )
           .join('\n')
-      : '（无新增元素标注，请根据补充指令整体优化）';
+      : '（无新增元素标注，请根据补充指令与指定风格整体优化）';
 
   return [
     `请基于现有版本迭代项目「${input.projectName}」的交互原型与 PRD。`,
+    input.uiStyleSpec?.trim()
+      ? `【指定 UI 视觉风格（若与当前原型风格不同，请同步完成整页视觉换肤并更新 PRD 视觉规范）】\n${input.uiStyleSpec.trim()}`
+      : '',
     `【本次必须落实的画布标注】\n${annotationsText}`,
     input.extraInstruction?.trim() ? `【额外补充指令】\n${input.extraInstruction.trim()}` : '',
     `【当前 PRD 文档】\n${input.currentPrdMarkdown}`,

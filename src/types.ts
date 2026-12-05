@@ -41,6 +41,8 @@ export interface PrdProject {
   id: string;
   name: string;
   initialPrompt: string;
+  uiStylePresetId?: string;
+  uiStyleCustom?: string;
   currentVersion: number;
   updatedAt: string;
   workspacePath?: string;
