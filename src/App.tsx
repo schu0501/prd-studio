@@ -1,0 +1,848 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CheckCircle2,
+  Cpu,
+  FileText,
+  History,
+  Layers,
+  Loader2,
+  Monitor,
+  MousePointerClick,
+  Plus,
+  RefreshCw,
+  Save,
+  Send,
+  Settings,
+  Smartphone,
+  Sparkles,
+  Tablet,
+  Trash2,
+  Wand2,
+} from 'lucide-react';
+import { AnnotationPopoverModal } from './components/AnnotationPopoverModal';
+import { ExportAgentView } from './components/ExportAgentView';
+import { NewProjectModal } from './components/NewProjectModal';
+import { SettingsModal } from './components/SettingsModal';
+import type {
+  AnnotationIntent,
+  AnnotationItem,
+  AnnotationPriority,
+  LlmConfig,
+  PrdProject,
+  PrdProjectSummary,
+} from './types';
+import {
+  injectAnnotationBridge,
+  serializePinsForIframe,
+  type PickedElementPayload,
+} from './utils/iframeBridge';
+import { isLlmReady, loadLlmConfig, saveLlmConfig } from './utils/llmPresets';
+
+type MainTab = 'prototype' | 'prd' | 'export';
+type ViewportSize = 'desktop' | 'tablet' | 'mobile';
+
+const VIEWPORT_WIDTH: Record<ViewportSize, string> = {
+  desktop: 'w-full',
+  tablet: 'w-[820px] max-w-full',
+  mobile: 'w-[390px] max-w-full',
+};
+
+const INTENT_LABEL: Record<AnnotationIntent, string> = {
+  interaction: '交互',
+  'business-rule': '业务规则',
+  style: '样式',
+  bug: '问题',
+};
+
+export default function App() {
+  const [summaries, setSummaries] = useState<PrdProjectSummary[]>([]);
+  const [activeProject, setActiveProject] = useState<PrdProject | null>(null);
+  const [loadingProject, setLoadingProject] = useState(true);
+  const [mainTab, setMainTab] = useState<MainTab>('prototype');
+  const [viewport, setViewport] = useState<ViewportSize>('desktop');
+  const [annotateMode, setAnnotateMode] = useState(false);
+  const [previewVersion, setPreviewVersion] = useState<number | null>(null);
+
+  const [prdDraft, setPrdDraft] = useState('');
+  const [prdDirty, setPrdDirty] = useState(false);
+  const [savingPrd, setSavingPrd] = useState(false);
+
+  const [extraPrompt, setExtraPrompt] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [banner, setBanner] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(null);
+
+  const [llmConfig, setLlmConfig] = useState<LlmConfig>(() => loadLlmConfig());
+  const [showSettings, setShowSettings] = useState(false);
+  const [showNewProject, setShowNewProject] = useState(false);
+  const [pickedElement, setPickedElement] = useState<PickedElementPayload | null>(null);
+  const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(null);
+
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const llmReady = isLlmReady(llmConfig);
+
+  const showToast = useCallback((type: 'info' | 'success' | 'error', text: string) => {
+    setBanner({ type, text });
+  }, []);
+
+  const fetchProjectList = useCallback(async (selectId?: string) => {
+    const res = await fetch('/api/projects');
+    if (!res.ok) throw new Error('无法读取本地项目列表');
+    const data = (await res.json()) as { projects: PrdProjectSummary[] };
+    setSummaries(data.projects);
+
+    const targetId = selectId || data.projects[0]?.id;
+    if (targetId) {
+      const detailRes = await fetch(`/api/projects/${encodeURIComponent(targetId)}`);
+      if (detailRes.ok) {
+        const detail = (await detailRes.json()) as { project: PrdProject };
+        setActiveProject(detail.project);
+        setPrdDraft(detail.project.prdMarkdown);
+        setPrdDirty(false);
+        setPreviewVersion(null);
+      }
+    } else {
+      setActiveProject(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    setLoadingProject(true);
+    fetchProjectList()
+      .catch((err) => {
+        showToast('error', err instanceof Error ? err.message : '初始化工作台失败');
+      })
+      .finally(() => setLoadingProject(false));
+  }, [fetchProjectList, showToast]);
+
+  useEffect(() => {
+    if (!generating) {
+      setElapsedSec(0);
+      return;
+    }
+    const timer = window.setInterval(() => setElapsedSec((prev) => prev + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [generating]);
+
+  const displayedHtml = useMemo(() => {
+    if (!activeProject) return '';
+    if (previewVersion !== null) {
+      const snap = activeProject.versions.find((v) => v.version === previewVersion);
+      if (snap) return snap.prototypeHtml;
+    }
+    return activeProject.prototypeHtml;
+  }, [activeProject, previewVersion]);
+
+  const bridgedHtml = useMemo(() => injectAnnotationBridge(displayedHtml), [displayedHtml]);
+
+  const syncIframeState = useCallback(() => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win || !activeProject) return;
+    win.postMessage({ type: 'SET_ANNOTATE_MODE', enabled: annotateMode && previewVersion === null }, '*');
+    win.postMessage({ type: 'RENDER_PINS', pins: serializePinsForIframe(activeProject.annotations) }, '*');
+  }, [activeProject, annotateMode, previewVersion]);
+
+  useEffect(() => {
+    syncIframeState();
+  }, [syncIframeState]);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      const msg = event.data as { type?: string; payload?: unknown } | null;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.type === 'IFRAME_READY') {
+        syncIframeState();
+      } else if (msg.type === 'ELEMENT_PICKED' && msg.payload) {
+        setPickedElement(msg.payload as PickedElementPayload);
+      } else if (msg.type === 'PIN_CLICKED' && msg.payload) {
+        const { id } = msg.payload as { id: string };
+        setSelectedAnnotationId(id);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [syncIframeState]);
+
+  const persistProjectPatch = async (updated: PrdProject): Promise<PrdProject> => {
+    const res = await fetch(`/api/projects/${encodeURIComponent(updated.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updated),
+    });
+    const data = (await res.json()) as { project?: PrdProject; error?: string };
+    if (!res.ok || !data.project) {
+      throw new Error(data.error || '保存项目失败');
+    }
+    setActiveProject(data.project);
+    await fetchProjectList(data.project.id);
+    return data.project;
+  };
+
+  const handleSelectProject = async (id: string) => {
+    setLoadingProject(true);
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(id)}`);
+      const data = (await res.json()) as { project?: PrdProject; error?: string };
+      if (!res.ok || !data.project) throw new Error(data.error || '读取项目失败');
+      setActiveProject(data.project);
+      setPrdDraft(data.project.prdMarkdown);
+      setPrdDirty(false);
+      setPreviewVersion(null);
+      setSelectedAnnotationId(null);
+      setBanner(null);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : '切换项目失败');
+    } finally {
+      setLoadingProject(false);
+    }
+  };
+
+  const handleDeleteProject = async (id: string, name: string) => {
+    if (!window.confirm(`确定删除项目「${name}」及其本地文件吗？`)) return;
+    try {
+      const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('删除项目失败');
+      await fetchProjectList();
+      showToast('info', `已删除项目「${name}」`);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : '删除失败');
+    }
+  };
+
+  const handleRunGenerate = async (projectId: string, mode: 'generate' | 'regenerate', instruction?: string) => {
+    if (!llmReady) {
+      setShowSettings(true);
+      showToast('info', '请先配置模型 API Key 或选择本地 Ollama 后再生成原型。');
+      return;
+    }
+
+    setGenerating(true);
+    setBanner(null);
+    try {
+      const res = await fetch('/api/llm/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId,
+          mode,
+          extraInstruction: instruction ?? extraPrompt,
+          llmConfig,
+        }),
+      });
+      const data = (await res.json()) as { project?: PrdProject; summary?: string; error?: string };
+      if (!res.ok || !data.project) {
+        throw new Error(data.error || '生成失败');
+      }
+      setActiveProject(data.project);
+      setPrdDraft(data.project.prdMarkdown);
+      setPrdDirty(false);
+      setPreviewVersion(null);
+      setExtraPrompt('');
+      setAnnotateMode(false);
+      await fetchProjectList(data.project.id);
+      showToast('success', `已生成 v${data.project.currentVersion}：${data.summary || '更新成功'}`);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'AI 生成失败');
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const handleCreateProject = async (payload: { name: string; initialPrompt: string; generateNow: boolean }) => {
+    setShowNewProject(false);
+    try {
+      const res = await fetch('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: payload.name, initialPrompt: payload.initialPrompt }),
+      });
+      const data = (await res.json()) as { project?: PrdProject; error?: string };
+      if (!res.ok || !data.project) throw new Error(data.error || '创建失败');
+
+      setActiveProject(data.project);
+      setPrdDraft(data.project.prdMarkdown);
+      setPrdDirty(false);
+      setPreviewVersion(null);
+      setMainTab('prototype');
+      await fetchProjectList(data.project.id);
+
+      if (payload.generateNow) {
+        await handleRunGenerate(data.project.id, 'generate', payload.initialPrompt);
+      } else {
+        showToast('success', `已创建项目「${data.project.name}」`);
+      }
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : '创建项目失败');
+    }
+  };
+
+  const handleAddAnnotation = async (form: {
+    comment: string;
+    intent: AnnotationIntent;
+    priority: AnnotationPriority;
+  }) => {
+    if (!activeProject || !pickedElement) return;
+    const nextIndex =
+      activeProject.annotations.reduce((max, item) => Math.max(max, item.index), 0) + 1;
+
+    const newItem: AnnotationItem = {
+      id: `ann-${Date.now().toString(36)}`,
+      index: nextIndex,
+      selector: pickedElement.selector,
+      tagName: pickedElement.tagName,
+      elementText: pickedElement.elementText,
+      xPct: pickedElement.xPct,
+      yPct: pickedElement.yPct,
+      comment: form.comment,
+      intent: form.intent,
+      priority: form.priority,
+      status: 'open',
+      createdAt: new Date().toISOString(),
+    };
+
+    setPickedElement(null);
+    try {
+      const saved = await persistProjectPatch({
+        ...activeProject,
+        annotations: [...activeProject.annotations, newItem],
+      });
+      setSelectedAnnotationId(newItem.id);
+      showToast('success', `已添加标注 #${nextIndex} 并同步落盘`);
+      setActiveProject(saved);
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : '保存标注失败');
+    }
+  };
+
+  const handleToggleAnnotationStatus = async (annId: string) => {
+    if (!activeProject) return;
+    const nextAnnotations = activeProject.annotations.map((a) =>
+      a.id === annId
+        ? { ...a, status: a.status === 'open' ? ('applied' as const) : ('open' as const) }
+        : a
+    );
+    await persistProjectPatch({ ...activeProject, annotations: nextAnnotations });
+  };
+
+  const handleDeleteAnnotation = async (annId: string) => {
+    if (!activeProject) return;
+    const nextAnnotations = activeProject.annotations.filter((a) => a.id !== annId);
+    await persistProjectPatch({ ...activeProject, annotations: nextAnnotations });
+    if (selectedAnnotationId === annId) setSelectedAnnotationId(null);
+  };
+
+  const handleSavePrd = async () => {
+    if (!activeProject) return;
+    setSavingPrd(true);
+    try {
+      await persistProjectPatch({
+        ...activeProject,
+        prdMarkdown: prdDraft,
+      });
+      setPrdDirty(false);
+      showToast('success', 'PRD 文档已保存至本地 workspace');
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : '保存 PRD 失败');
+    } finally {
+      setSavingPrd(false);
+    }
+  };
+
+  const handleRestoreVersion = async (version: number) => {
+    if (!activeProject) return;
+    const snap = activeProject.versions.find((v) => v.version === version);
+    if (!snap) return;
+    await persistProjectPatch({
+      ...activeProject,
+      prdMarkdown: snap.prdMarkdown,
+      prototypeHtml: snap.prototypeHtml,
+    });
+    setPrdDraft(snap.prdMarkdown);
+    setPrdDirty(false);
+    setPreviewVersion(null);
+    showToast('info', `已恢复 v${version} 的内容到当前工作版本`);
+  };
+
+  const openAnnotations = activeProject?.annotations.filter((a) => a.status === 'open') ?? [];
+  const appliedAnnotations = activeProject?.annotations.filter((a) => a.status === 'applied') ?? [];
+
+  return (
+    <div className="flex h-screen overflow-hidden bg-slate-100 text-slate-900">
+      {/* 左栏：项目管理与模型配置 */}
+      <aside className="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-white">
+        <div className="border-b border-slate-200 px-4 py-4">
+          <div className="flex items-center gap-2 text-indigo-600">
+            <Layers className="h-5 w-5" />
+            <span className="text-sm font-bold tracking-tight text-slate-900">PRD Studio</span>
+          </div>
+          <p className="mt-0.5 text-[11px] text-slate-400">可视化 PRD 原型与标注工作台</p>
+          <button
+            type="button"
+            onClick={() => setShowNewProject(true)}
+            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700"
+          >
+            <Plus className="h-4 w-4" />
+            新建 PRD 项目
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-3 space-y-1.5">
+          <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            本地项目 ({summaries.length})
+          </div>
+          {summaries.map((item) => {
+            const isActive = activeProject?.id === item.id;
+            return (
+              <div
+                key={item.id}
+                className={`group flex items-start justify-between gap-2 rounded-xl px-3 py-2.5 transition ${
+                  isActive ? 'bg-indigo-50 text-indigo-900' : 'hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSelectProject(item.id)}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <div className="truncate text-xs font-semibold">{item.name}</div>
+                  <div className="mt-1 flex items-center gap-2 text-[11px] text-slate-400">
+                    <span>v{item.currentVersion}</span>
+                    {item.openAnnotationCount > 0 && (
+                      <span className="rounded-full bg-rose-100 px-1.5 py-0.2 font-medium text-rose-700">
+                        {item.openAnnotationCount} 待改
+                      </span>
+                    )}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  title="删除项目"
+                  onClick={() => handleDeleteProject(item.id, item.name)}
+                  className="rounded p-1 text-slate-300 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="border-t border-slate-200 p-3">
+          <button
+            type="button"
+            onClick={() => setShowSettings(true)}
+            className="flex w-full items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-left transition hover:bg-slate-100"
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+                <Cpu className="h-3.5 w-3.5 text-indigo-600" />
+                模型 API 设置
+              </div>
+              <div className="mt-0.5 truncate font-mono text-[11px] text-slate-500">
+                {llmReady ? llmConfig.model : '未配置密钥（点击设置）'}
+              </div>
+            </div>
+            <Settings className="h-4 w-4 shrink-0 text-slate-400" />
+          </button>
+        </div>
+      </aside>
+
+      {/* 中栏：交互画布 / PRD 编辑器 / 导出给 Agent */}
+      <main className="flex min-w-0 flex-1 flex-col">
+        {/* 顶部工具栏 */}
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-5 py-2.5">
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5">
+              <button
+                type="button"
+                onClick={() => setMainTab('prototype')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  mainTab === 'prototype' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <MousePointerClick className="h-3.5 w-3.5" />
+                交互原型
+              </button>
+              <button
+                type="button"
+                onClick={() => setMainTab('prd')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  mainTab === 'prd' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <FileText className="h-3.5 w-3.5" />
+                PRD 文档
+              </button>
+              <button
+                type="button"
+                onClick={() => setMainTab('export')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  mainTab === 'export' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Send className="h-3.5 w-3.5" />
+                导出给 Agent
+              </button>
+            </div>
+
+            {activeProject && (
+              <div className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs text-slate-600 sm:inline-flex">
+                <History className="h-3.5 w-3.5 text-slate-400" />
+                <select
+                  value={previewVersion ?? activeProject.currentVersion}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setPreviewVersion(v === activeProject.currentVersion ? null : v);
+                  }}
+                  className="bg-transparent text-xs font-medium text-slate-700 outline-none"
+                >
+                  {[...activeProject.versions].reverse().map((snap) => (
+                    <option key={snap.version} value={snap.version}>
+                      v{snap.version} {snap.version === activeProject.currentVersion ? '(当前)' : '(历史)'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          {mainTab === 'prototype' && (
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                disabled={previewVersion !== null}
+                onClick={() => setAnnotateMode((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                  annotateMode
+                    ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <MousePointerClick className="h-3.5 w-3.5" />
+                {annotateMode ? '标注模式中（点击元素打标）' : '开启标注模式'}
+              </button>
+
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
+                {(
+                  [
+                    { id: 'desktop', icon: Monitor, label: '桌面' },
+                    { id: 'tablet', icon: Tablet, label: '平板' },
+                    { id: 'mobile', icon: Smartphone, label: '手机' },
+                  ] as const
+                ).map((vp) => {
+                  const Icon = vp.icon;
+                  return (
+                    <button
+                      key={vp.id}
+                      type="button"
+                      title={vp.label}
+                      onClick={() => setViewport(vp.id)}
+                      className={`rounded-md p-1.5 transition ${
+                        viewport === vp.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </header>
+
+        {/* 状态通知条 */}
+        {banner && (
+          <div
+            className={`flex items-center justify-between border-b px-5 py-2 text-xs font-medium ${
+              banner.type === 'error'
+                ? 'border-rose-200 bg-rose-50 text-rose-800'
+                : banner.type === 'success'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-indigo-200 bg-indigo-50 text-indigo-800'
+            }`}
+          >
+            <span>{banner.text}</span>
+            <button type="button" onClick={() => setBanner(null)} className="opacity-70 hover:opacity-100">
+              关闭
+            </button>
+          </div>
+        )}
+
+        {/* 历史版本预览提示 */}
+        {previewVersion !== null && activeProject && (
+          <div className="flex items-center justify-between border-b border-amber-200 bg-amber-50 px-5 py-2 text-xs text-amber-900">
+            <span>正在预览历史快照 v{previewVersion}（历史视图下不可直接标注）。</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleRestoreVersion(previewVersion)}
+                className="rounded-md bg-amber-600 px-2.5 py-1 font-semibold text-white hover:bg-amber-700"
+              >
+                恢复此版本
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewVersion(null)}
+                className="rounded-md border border-amber-300 bg-white px-2.5 py-1 font-medium text-amber-900 hover:bg-amber-100"
+              >
+                返回当前版本
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 主视图内容区 */}
+        <div className="min-h-0 flex-1 overflow-auto">
+          {loadingProject || !activeProject ? (
+            <div className="flex h-full items-center justify-center text-sm text-slate-400">
+              {loadingProject ? '正在加载工作区...' : '请先在左侧新建一个 PRD 项目'}
+            </div>
+          ) : mainTab === 'prototype' ? (
+            <div className="flex h-full flex-col items-center p-4">
+              {annotateMode && (
+                <div className="mb-2.5 flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-4 py-1 text-xs font-medium text-indigo-800">
+                  <span className="h-2 w-2 rounded-full bg-indigo-600 animate-pulse" />
+                  标注模式已激活：移动鼠标悬停并点击任意组件即可打标；切回关闭可继续真实试用页面交互
+                </div>
+              )}
+              <div
+                className={`${VIEWPORT_WIDTH[viewport]} flex-1 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-all`}
+              >
+                <iframe
+                  ref={iframeRef}
+                  title={activeProject.name}
+                  sandbox="allow-scripts allow-forms allow-modals"
+                  srcDoc={bridgedHtml}
+                  onLoad={syncIframeState}
+                  className="h-full w-full border-0"
+                />
+              </div>
+            </div>
+          ) : mainTab === 'prd' ? (
+            <div className="mx-auto flex h-full max-w-4xl flex-col p-6">
+              <div className="mb-3 flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">{activeProject.name} — PRD 文档</h2>
+                  <p className="text-xs text-slate-500">支持直接编辑并保存；每次 AI 重绘也会同步更新文档内容。</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={!prdDirty || savingPrd}
+                  onClick={handleSavePrd}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {savingPrd ? '保存中...' : prdDirty ? '保存 PRD 修改' : '已保存'}
+                </button>
+              </div>
+              <textarea
+                value={prdDraft}
+                onChange={(e) => {
+                  setPrdDraft(e.target.value);
+                  setPrdDirty(true);
+                }}
+                className="min-h-0 flex-1 resize-none rounded-2xl border border-slate-200 bg-white p-5 font-mono text-xs leading-relaxed text-slate-800 shadow-xs outline-none focus:border-indigo-500"
+              />
+            </div>
+          ) : (
+            <ExportAgentView project={activeProject} />
+          )}
+        </div>
+      </main>
+
+      {/* 右栏：AI 生成控制 + 画布标注清单 */}
+      <aside className="flex w-88 shrink-0 flex-col border-l border-slate-200 bg-white">
+        <div className="border-b border-slate-200 p-4">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+              <Sparkles className="h-4 w-4 text-indigo-600" />
+              一句话生成 / 补充指令
+            </span>
+            {activeProject && (
+              <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] text-slate-500">
+                v{activeProject.currentVersion}
+              </span>
+            )}
+          </div>
+
+          <textarea
+            rows={3}
+            value={extraPrompt}
+            onChange={(e) => setExtraPrompt(e.target.value)}
+            placeholder={
+              activeProject?.initialPrompt
+                ? `补充修改意见（当前初始需求：${activeProject.initialPrompt.slice(0, 42)}...）`
+                : '输入你想生成或调整的功能描述...'
+            }
+            className="mt-2.5 w-full rounded-xl border border-slate-200 bg-slate-50 p-2.5 text-xs leading-relaxed outline-none focus:border-indigo-500 focus:bg-white"
+          />
+
+          <button
+            type="button"
+            disabled={!activeProject || generating}
+            onClick={() =>
+              activeProject &&
+              handleRunGenerate(
+                activeProject.id,
+                activeProject.versions.length <= 1 && openAnnotations.length === 0 ? 'generate' : 'regenerate'
+              )
+            }
+            className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-50"
+          >
+            {generating ? (
+              <>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                正在生成原型与 PRD（{elapsedSec}s）...
+              </>
+            ) : (
+              <>
+                <Wand2 className="h-3.5 w-3.5" />
+                生成 / 更新原型与 PRD
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* 画布标注列表 */}
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+            <span className="text-xs font-bold text-slate-800">
+              画布标注清单 ({openAnnotations.length} 待处理)
+            </span>
+            <span className="text-[11px] text-slate-400">已应用 {appliedAnnotations.length}</span>
+          </div>
+
+          <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
+            {!activeProject || activeProject.annotations.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-5 text-center text-xs text-slate-400">
+                点击顶部「开启标注模式」，再点击原型里的任意按钮或区域，即可在此留下修改批注。
+              </div>
+            ) : (
+              activeProject.annotations.map((ann) => {
+                const isSelected = selectedAnnotationId === ann.id;
+                const isApplied = ann.status === 'applied';
+                return (
+                  <div
+                    key={ann.id}
+                    onClick={() => {
+                      setSelectedAnnotationId(ann.id);
+                      setMainTab('prototype');
+                      iframeRef.current?.contentWindow?.postMessage({ type: 'FOCUS_PIN', pin: ann }, '*');
+                    }}
+                    className={`cursor-pointer rounded-xl border p-3 transition ${
+                      isSelected
+                        ? 'border-indigo-500 bg-indigo-50/40 ring-1 ring-indigo-500'
+                        : isApplied
+                          ? 'border-slate-200 bg-slate-50/60 opacity-75'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold text-white ${
+                            isApplied ? 'bg-emerald-600' : ann.priority === 'must' ? 'bg-rose-600' : 'bg-indigo-600'
+                          }`}
+                        >
+                          #{ann.index}
+                        </span>
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                          {INTENT_LABEL[ann.intent]}
+                        </span>
+                        {isApplied && (
+                          <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-emerald-700">
+                            <CheckCircle2 className="h-3 w-3" />
+                            v{ann.appliedInVersion || activeProject.currentVersion} 已应用
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          title={isApplied ? '重新标为待处理' : '标为已应用'}
+                          onClick={() => handleToggleAnnotationStatus(ann.id)}
+                          className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-emerald-600"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="删除标注"
+                          onClick={() => handleDeleteAnnotation(ann.id)}
+                          className="rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-1.5 truncate font-mono text-[10px] text-slate-400">
+                      {ann.elementText || ann.selector}
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-800">{ann.comment}</p>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="border-t border-slate-200 bg-slate-50 p-4">
+            <button
+              type="button"
+              disabled={!activeProject || generating || openAnnotations.length === 0}
+              onClick={() => activeProject && handleRunGenerate(activeProject.id, 'regenerate')}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+            >
+              {generating ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  正在按标注重绘（{elapsedSec}s）...
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="h-4 w-4" />
+                  根据 {openAnnotations.length} 条待处理标注重新生成
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* 弹窗 */}
+      {showSettings && (
+        <SettingsModal
+          initialConfig={llmConfig}
+          onSave={(next) => {
+            saveLlmConfig(next);
+            setLlmConfig(next);
+            showToast('success', `模型设置已保存（${next.model}）`);
+          }}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
+
+      {showNewProject && (
+        <NewProjectModal
+          llmReady={llmReady}
+          onCreate={handleCreateProject}
+          onOpenSettings={() => {
+            setShowNewProject(false);
+            setShowSettings(true);
+          }}
+          onClose={() => setShowNewProject(false)}
+        />
+      )}
+
+      {pickedElement && activeProject && (
+        <AnnotationPopoverModal
+          picked={pickedElement}
+          nextIndex={activeProject.annotations.reduce((max, a) => Math.max(max, a.index), 0) + 1}
+          onConfirm={handleAddAnnotation}
+          onCancel={() => setPickedElement(null)}
+        />
+      )}
+    </div>
+  );
+}

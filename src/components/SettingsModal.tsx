@@ -1,0 +1,179 @@
+import { useState } from 'react';
+import { CheckCircle2, Loader2, PlugZap, X, AlertCircle } from 'lucide-react';
+import type { LlmConfig } from '../types';
+import { LLM_PRESETS } from '../utils/llmPresets';
+
+interface SettingsModalProps {
+  initialConfig: LlmConfig;
+  onSave: (config: LlmConfig) => void;
+  onClose: () => void;
+}
+
+export function SettingsModal({ initialConfig, onSave, onClose }: SettingsModalProps) {
+  const [config, setConfig] = useState<LlmConfig>(initialConfig);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const selectedPreset = LLM_PRESETS.find((p) => p.id === config.presetId) ?? LLM_PRESETS[0];
+
+  const handleSelectPreset = (presetId: string) => {
+    const preset = LLM_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    setTestResult(null);
+    setConfig((prev) => ({
+      ...prev,
+      presetId: preset.id,
+      provider: preset.provider,
+      baseUrl: preset.defaultBaseUrl,
+      model: preset.defaultModel,
+    }));
+  };
+
+  const handleTest = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await fetch('/api/llm/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ llmConfig: config }),
+      });
+      const data = (await res.json()) as { ok?: boolean; reply?: string; error?: string };
+      if (!res.ok) {
+        throw new Error(data.error || '连接失败');
+      }
+      setTestResult({ ok: true, message: `连接成功，模型响应：${data.reply || 'OK'}` });
+    } catch (err) {
+      setTestResult({
+        ok: false,
+        message: err instanceof Error ? err.message : '连接测试失败',
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onSave(config);
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px]">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">模型 API 设置</h2>
+            <p className="mt-0.5 text-xs text-slate-500">密钥仅保存在当前浏览器本地，由本地工作台服务端直接转发请求，不经过第三方平台。</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">选择模型服务商</label>
+            <select
+              value={config.presetId}
+              onChange={(e) => handleSelectPreset(e.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-indigo-500"
+            >
+              {LLM_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] text-slate-400">{selectedPreset.hint}</p>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">API Base URL</label>
+            <input
+              type="text"
+              value={config.baseUrl}
+              onChange={(e) => setConfig((prev) => ({ ...prev, baseUrl: e.target.value }))}
+              placeholder="https://..."
+              className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">
+              API Key {selectedPreset.requiresKey ? '*' : '（本地模型可留空）'}
+            </label>
+            <input
+              type="password"
+              value={config.apiKey}
+              onChange={(e) => setConfig((prev) => ({ ...prev, apiKey: e.target.value }))}
+              placeholder={selectedPreset.requiresKey ? '输入你的 API Key...' : '留空即可'}
+              className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700">模型名称（Model）*</label>
+            <input
+              type="text"
+              value={config.model}
+              onChange={(e) => setConfig((prev) => ({ ...prev, model: e.target.value }))}
+              placeholder="例如：gemini-2.5-flash / deepseek-chat / gpt-4o"
+              className="mt-1.5 w-full rounded-lg border border-slate-200 px-3 py-2 font-mono text-xs text-slate-800 outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          {testResult && (
+            <div
+              className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs ${
+                testResult.ok
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                  : 'border-rose-200 bg-rose-50 text-rose-800'
+              }`}
+            >
+              {testResult.ok ? (
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+              ) : (
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+              )}
+              <span>{testResult.message}</span>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between pt-2">
+            <button
+              type="button"
+              onClick={handleTest}
+              disabled={testing}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+            >
+              {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PlugZap className="h-3.5 w-3.5" />}
+              测试连接
+            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50"
+              >
+                取消
+              </button>
+              <button
+                type="submit"
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                保存设置
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
