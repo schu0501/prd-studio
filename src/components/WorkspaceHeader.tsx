@@ -17,6 +17,7 @@ import {
   Tablet,
 } from 'lucide-react';
 import type { PrdProject } from '../types';
+import { formatTokenCount } from '../utils/prdExport';
 
 export type MainTab = 'prototype' | 'prd' | 'export';
 export type ViewportSize = 'desktop' | 'tablet' | 'mobile';
@@ -112,7 +113,7 @@ export function WorkspaceHeader({
         </div>
 
         {activeProject && (
-          <div className="relative hidden sm:block">
+          <div className="relative hidden items-center gap-2 sm:flex">
             <button
               type="button"
               onClick={() => setHistoryOpen((prev) => !prev)}
@@ -125,6 +126,15 @@ export function WorkspaceHeader({
               </span>
               <ChevronDown className="h-3 w-3 text-slate-500" />
             </button>
+
+            {activeProject.totalTokenUsage && activeProject.totalTokenUsage.totalTokens > 0 && (
+              <span
+                title={`累计输入 ${activeProject.totalTokenUsage.promptTokens} / 输出 ${activeProject.totalTokenUsage.completionTokens}${activeProject.totalTokenUsage.thoughtTokens ? ` / 思考 ${activeProject.totalTokenUsage.thoughtTokens}` : ''}`}
+                className="hidden rounded-md border border-slate-800 bg-slate-950 px-2 py-1 font-mono text-[10px] text-slate-400 lg:inline-flex"
+              >
+                累计 {formatTokenCount(activeProject.totalTokenUsage.totalTokens)} tok
+              </span>
+            )}
 
             {historyOpen && (
               <>
@@ -156,6 +166,29 @@ export function WorkspaceHeader({
                           <p className="line-clamp-2 text-[11px] leading-relaxed text-slate-200">{snap.summary}</p>
                           {snap.promptUsed && (
                             <p className="truncate font-mono text-[10px] text-slate-500">指令：{snap.promptUsed}</p>
+                          )}
+                          {(snap.tokenUsage || snap.contextSliced || snap.syncPrd === false) && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 font-mono text-[10px] text-slate-400">
+                              {snap.tokenUsage && (
+                                <span>
+                                  入 {formatTokenCount(snap.tokenUsage.promptTokens)} / 出{' '}
+                                  {formatTokenCount(snap.tokenUsage.completionTokens)}
+                                  {snap.tokenUsage.thoughtTokens
+                                    ? ` / 思 ${formatTokenCount(snap.tokenUsage.thoughtTokens)}`
+                                    : ''}
+                                </span>
+                              )}
+                              {snap.contextSliced && (
+                                <span className="rounded bg-emerald-500/15 px-1.5 py-0.2 text-emerald-300">
+                                  切片省流
+                                </span>
+                              )}
+                              {snap.syncPrd === false && (
+                                <span className="rounded bg-slate-800 px-1.5 py-0.2 text-slate-300">
+                                  仅改原型
+                                </span>
+                              )}
+                            </div>
                           )}
                           {!isCurrent && (
                             <div className="flex items-center gap-2 pt-0.5">

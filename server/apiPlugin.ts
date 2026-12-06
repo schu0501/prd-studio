@@ -7,7 +7,13 @@ import type { DetectedDomModule, LlmConfig, PrdProject, PrdProjectSummary, Targe
 import { DEFAULT_TARGET_PLATFORM_ID, formatPlatformSpec } from '../src/utils/platformPresets';
 import { buildFullPrdMarkdown } from '../src/utils/prdExport';
 import { DEFAULT_UI_STYLE_PRESET_ID, formatUiStyleSpec } from '../src/utils/uiStylePresets';
-import { auditMissingModulesWithLlm, fetchAvailableModels, generateWithLlm, testLlmConnection } from './llmClient';
+import {
+  auditMissingModulesWithLlm,
+  fetchAvailableModels,
+  generateWithLlm,
+  mergeTokenUsage,
+  testLlmConnection,
+} from './llmClient';
 import { createSampleProject, createStarterPrdMarkdown, createStarterPrototypeHtml } from './sampleProject';
 import {
   PROJECT_ID_RE,
@@ -287,7 +293,7 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
             }
 
             const project = await readProjectFromDisk(body.projectId);
-            const addedModules = await auditMissingModulesWithLlm({
+            const auditResult = await auditMissingModulesWithLlm({
               projectName: project.name,
               currentPrototypeHtml: project.prototypeHtml,
               existingModules: project.modules ?? [],
@@ -298,10 +304,15 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
             const updatedProject: PrdProject = {
               ...project,
               updatedAt: new Date().toISOString(),
-              modules: [...(project.modules ?? []), ...addedModules],
+              modules: [...(project.modules ?? []), ...auditResult.modules],
+              totalTokenUsage: mergeTokenUsage(project.totalTokenUsage, auditResult.tokenUsage),
             };
             const saved = await persistProject(updatedProject);
-            sendJson(res, 200, { project: saved, addedCount: addedModules.length });
+            sendJson(res, 200, {
+              project: saved,
+              addedCount: auditResult.modules.length,
+              tokenUsage: auditResult.tokenUsage,
+            });
             return;
           }
 
@@ -315,6 +326,7 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
               targetPlatform?: TargetPlatformId;
               uiStylePresetId?: string;
               uiStyleCustom?: string;
+              syncPrd?: boolean;
               llmConfig?: LlmConfig;
             }>(req);
 
@@ -353,6 +365,7 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
             };
             res.on('close', onResClose);
 
+            const syncPrd = mode === 'patch' ? body.syncPrd !== false : true;
             let generated;
             try {
               generated = await generateWithLlm({
@@ -367,6 +380,7 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
                 currentModules: project.modules,
                 targetModule,
                 openAnnotations: targetAnnotations,
+                syncPrd,
                 llmConfig: body.llmConfig,
                 signal: controller.signal,
               });
@@ -397,6 +411,7 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
               prdMarkdown: generated.prdMarkdown,
               prototypeHtml: generated.prototypeHtml,
               modules: generated.modules ?? project.modules,
+              totalTokenUsage: mergeTokenUsage(project.totalTokenUsage, generated.tokenUsage),
               annotations: project.annotations.map((a) =>
                 appliedIdSet.has(a.id) && (mode === 'patch' || mode === 'regenerate')
                   ? { ...a, status: 'applied', appliedInVersion: nextVersion }
@@ -412,6 +427,9 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
                   prdMarkdown: generated.prdMarkdown,
                   prototypeHtml: generated.prototypeHtml,
                   modules: generated.modules ?? project.modules,
+                  tokenUsage: generated.tokenUsage,
+                  contextSliced: generated.contextSliced,
+                  syncPrd: generated.appliedMode === 'patch' ? syncPrd : true,
                 },
               ],
             };
@@ -422,6 +440,9 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
               summary: generated.summary,
               appliedMode: generated.appliedMode,
               patchWarning: generated.patchWarning,
+              tokenUsage: generated.tokenUsage,
+              contextSliced: generated.contextSliced,
+              savedInputChars: generated.savedInputChars,
             });
             return;
           }

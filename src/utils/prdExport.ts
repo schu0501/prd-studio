@@ -59,3 +59,9 @@ export function buildStandaloneExportHtml(rawHtml: string, tailwindScriptSource?
   }
   return result;
 }
+
+export function formatTokenCount(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) return '0';
+  if (count < 1000) return String(Math.round(count));
+  return `${(count / 1000).toFixed(1)}k`;
+}

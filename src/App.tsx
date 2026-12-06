@@ -33,6 +33,7 @@ import type {
   PrdProject,
   PrdProjectSummary,
   TargetPlatformId,
+  TokenUsage,
 } from './types';
 import {
   injectAnnotationBridge,
@@ -45,6 +46,7 @@ import {
   TARGET_PLATFORM_PRESETS,
   getPlatformPreset,
 } from './utils/platformPresets';
+import { formatTokenCount } from './utils/prdExport';
 import { DEFAULT_UI_STYLE_PRESET_ID, UI_STYLE_PRESETS } from './utils/uiStylePresets';
 
 type RightPanelTab = 'annotations' | 'modules';
@@ -86,6 +88,7 @@ export default function App() {
   const [targetPlatform, setTargetPlatform] = useState<TargetPlatformId>(DEFAULT_TARGET_PLATFORM_ID);
   const [uiStylePresetId, setUiStylePresetId] = useState(DEFAULT_UI_STYLE_PRESET_ID);
   const [uiStyleCustom, setUiStyleCustom] = useState('');
+  const [syncPrdOnPatch, setSyncPrdOnPatch] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [banner, setBanner] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(null);
@@ -346,6 +349,7 @@ export default function App() {
           targetPlatform: styleOverride?.platform ?? targetPlatform,
           uiStylePresetId: styleOverride?.presetId ?? uiStylePresetId,
           uiStyleCustom: styleOverride?.custom ?? uiStyleCustom,
+          syncPrd: mode === 'patch' ? syncPrdOnPatch : true,
           llmConfig,
         }),
       });
@@ -354,6 +358,8 @@ export default function App() {
         summary?: string;
         appliedMode?: 'generate' | 'regenerate' | 'patch';
         patchWarning?: string;
+        tokenUsage?: TokenUsage;
+        contextSliced?: boolean;
         error?: string;
       };
       if (!res.ok || !data.project) {
@@ -368,9 +374,13 @@ export default function App() {
       syncSummaryInList(data.project);
       const modeTag = data.appliedMode === 'patch' ? '已局部重绘' : '已整页生成';
       const warningSuffix = data.patchWarning ? `（注意：${data.patchWarning}）` : '';
+      const u = data.tokenUsage;
+      const usageSuffix = u
+        ? ` · 消耗：入 ${formatTokenCount(u.promptTokens)} / 出 ${formatTokenCount(u.completionTokens)}${u.thoughtTokens ? ` / 思 ${formatTokenCount(u.thoughtTokens)}` : ''}${data.contextSliced ? '（模块切片省流）' : ''}`
+        : '';
       showToast(
         data.patchWarning ? 'info' : 'success',
-        `${modeTag} v${data.project.currentVersion}：${data.summary || '更新成功'}${warningSuffix}`
+        `${modeTag} v${data.project.currentVersion}：${data.summary || '更新成功'}${warningSuffix}${usageSuffix}`
       );
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
@@ -593,11 +603,19 @@ export default function App() {
           llmConfig,
         }),
       });
-      const data = (await res.json()) as { project?: PrdProject; addedCount?: number; error?: string };
+      const data = (await res.json()) as {
+        project?: PrdProject;
+        addedCount?: number;
+        tokenUsage?: TokenUsage;
+        error?: string;
+      };
       if (!res.ok || !data.project) throw new Error(data.error || '补齐模块说明失败');
       setActiveProject(data.project);
-      await fetchProjectList(data.project.id);
-      showToast('success', `已补齐 ${data.addedCount || missing.length} 个漏检模块说明`);
+      syncSummaryInList(data.project);
+      const usageNote = data.tokenUsage
+        ? ` · 消耗：入 ${formatTokenCount(data.tokenUsage.promptTokens)} / 出 ${formatTokenCount(data.tokenUsage.completionTokens)}`
+        : '';
+      showToast('success', `已补齐 ${data.addedCount || missing.length} 个漏检模块说明${usageNote}`);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : '补齐模块说明失败');
     } finally {
@@ -1118,7 +1136,23 @@ export default function App() {
 
             {/* 底部唯一主执行区 */}
             <div className="border-t border-slate-800 bg-slate-950/70 p-3.5">
-              <div className="mb-2 truncate text-[11px] text-slate-400">{effectiveScopeText}</div>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate text-[11px] text-slate-400">{effectiveScopeText}</span>
+              </div>
+              {hasInteractivePrototype && (
+                <label className="mb-2.5 flex cursor-pointer items-center justify-between rounded-lg border border-slate-800/80 bg-slate-900/70 px-2.5 py-1.5 text-[11px] text-slate-300">
+                  <span className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={syncPrdOnPatch}
+                      onChange={(e) => setSyncPrdOnPatch(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 text-indigo-500"
+                    />
+                    局部修改同步更新 PRD
+                  </span>
+                  {!syncPrdOnPatch && <span className="text-[10px] text-emerald-400">省 PRD Token</span>}
+                </label>
+              )}
 
               {generating ? (
                 <div className="flex items-center gap-2">

@@ -1,4 +1,12 @@
-import type { AnnotationItem, DetectedDomModule, LlmConfig, ModuleCategory, ModuleSpec } from '../src/types';
+import type {
+  AnnotationItem,
+  DetectedDomModule,
+  LlmConfig,
+  ModuleCategory,
+  ModuleSpec,
+  TokenUsage,
+} from '../src/types';
+import { buildSlicedHtmlContext } from './htmlSlicer.ts';
 import { assertSafeHttpUrl } from './workspaceStore.ts';
 
 export type GenerateMode = 'generate' | 'regenerate' | 'patch';
@@ -15,6 +23,7 @@ export interface GenerateWithLlmInput {
   currentModules?: ModuleSpec[];
   targetModule?: ModuleSpec;
   openAnnotations: AnnotationItem[];
+  syncPrd?: boolean;
   llmConfig: LlmConfig;
   signal?: AbortSignal;
 }
@@ -26,6 +35,23 @@ export interface GenerateWithLlmResult {
   modules?: ModuleSpec[];
   appliedMode: GenerateMode;
   patchWarning?: string;
+  tokenUsage?: TokenUsage;
+  contextSliced?: boolean;
+  savedInputChars?: number;
+}
+
+export function mergeTokenUsage(a?: TokenUsage, b?: TokenUsage): TokenUsage | undefined {
+  if (!a && !b) return undefined;
+  const promptTokens = (a?.promptTokens || 0) + (b?.promptTokens || 0);
+  const completionTokens = (a?.completionTokens || 0) + (b?.completionTokens || 0);
+  const thoughtTokens = (a?.thoughtTokens || 0) + (b?.thoughtTokens || 0);
+  const totalTokens = (a?.totalTokens || 0) + (b?.totalTokens || 0);
+  return {
+    promptTokens,
+    completionTokens,
+    thoughtTokens: thoughtTokens > 0 ? thoughtTokens : undefined,
+    totalTokens: totalTokens || promptTokens + completionTokens + thoughtTokens,
+  };
 }
 
 const SYSTEM_PROMPT = `你是一位资深的跨端产品架构师与全端交互设计师（覆盖 Web、移动端 App、微信小程序及 Windows/macOS 桌面端）。
@@ -140,8 +166,15 @@ function buildUserPrompt(input: GenerateWithLlmInput): string {
     .join('\n\n');
 }
 
-function buildPatchUserPrompt(input: GenerateWithLlmInput): string {
+export function buildPatchUserPrompt(
+  input: GenerateWithLlmInput,
+  options?: { htmlContext?: string; sliced?: boolean; syncPrd?: boolean }
+): string {
   const annotationsText = formatAnnotationsForPrompt(input.openAnnotations);
+  const syncPrd = options?.syncPrd ?? input.syncPrd ?? true;
+  const sliced = options?.sliced ?? false;
+  const htmlBody = options?.htmlContext ?? input.currentPrototypeHtml;
+
   const targetModuleBlock = input.targetModule
     ? `【本次重点重绘的目标模块（请严格落实该模块的 4 项最新规则）】
 - 模块 ID：${input.targetModule.id}（${input.targetModule.name} / ${input.targetModule.category}）
@@ -152,6 +185,14 @@ function buildPatchUserPrompt(input: GenerateWithLlmInput): string {
 - 数据字段与接口：${input.targetModule.dataAndApis}`
     : '';
 
+  const prdBlock = syncPrd
+    ? `【当前 PRD 文档】\n${input.currentPrdMarkdown}`
+    : `【PRD 同步模式】本次仅局部修改原型界面与交互，无需修改 PRD，请直接省略 <PRD_PATCH> 或在其中留空。`;
+
+  const htmlHeading = sliced
+    ? '【本次涉及的模块源码片段（已按模块切片，其余未展示部分保持不变；请直接针对以下原文输出 SEARCH/REPLACE 补丁）】'
+    : '【当前 prototype.html 原文】';
+
   return [
     `请对项目「${input.projectName}」执行【精准局部补丁修改】，只改需要变动的局部代码，保留其余所有代码不变。`,
     input.platformSpec?.trim() ? `【当前目标运行平台规范（局部新增元素请保持端侧一致）】\n${input.platformSpec.trim()}` : '',
@@ -159,8 +200,8 @@ function buildPatchUserPrompt(input: GenerateWithLlmInput): string {
     targetModuleBlock,
     `【本次需要落实的局部标注】\n${annotationsText}`,
     input.extraInstruction?.trim() ? `【局部修改指令】\n${input.extraInstruction.trim()}` : '',
-    `【当前 PRD 文档】\n${input.currentPrdMarkdown}`,
-    `【当前 prototype.html 原文】\n${input.currentPrototypeHtml}`,
+    prdBlock,
+    `${htmlHeading}\n${htmlBody}`,
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -308,7 +349,7 @@ async function callModelRaw(
   userPrompt: string,
   maxTokens = 16000,
   signal?: AbortSignal
-): Promise<string> {
+): Promise<{ text: string; usage?: TokenUsage }> {
   const timeout = AbortSignal.timeout(180_000);
   const combinedSignal = signal ? AbortSignal.any([timeout, signal]) : timeout;
 
@@ -352,7 +393,12 @@ async function callModelRaw(
         finishReason?: string;
         content?: { parts?: Array<{ text?: string; thought?: boolean }> };
       }>;
-      usageMetadata?: { thoughtsTokenCount?: number; candidatesTokenCount?: number };
+      usageMetadata?: {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        thoughtsTokenCount?: number;
+        totalTokenCount?: number;
+      };
     };
 
     if (!res.ok) {
@@ -388,7 +434,19 @@ async function callModelRaw(
         `Gemini API 返回空内容${details ? `（${details}）` : ''}，请检查模型名称、配额或调高输出上限。`
       );
     }
-    return text;
+
+    const um = data.usageMetadata;
+    const usage: TokenUsage | undefined = um
+      ? {
+          promptTokens: um.promptTokenCount || 0,
+          completionTokens: um.candidatesTokenCount || 0,
+          thoughtTokens: um.thoughtsTokenCount || undefined,
+          totalTokens:
+            um.totalTokenCount || (um.promptTokenCount || 0) + (um.candidatesTokenCount || 0) + (um.thoughtsTokenCount || 0),
+        }
+      : undefined;
+
+    return { text, usage };
   }
 
   const base = assertSafeHttpUrl(config.baseUrl || 'https://api.openai.com/v1');
@@ -418,6 +476,12 @@ async function callModelRaw(
   const data = (await res.json().catch(() => ({}))) as {
     error?: { message?: string };
     choices?: Array<{ finish_reason?: string; message?: { content?: string; reasoning_content?: string } }>;
+    usage?: {
+      prompt_tokens?: number;
+      completion_tokens?: number;
+      total_tokens?: number;
+      completion_tokens_details?: { reasoning_tokens?: number };
+    };
   };
 
   if (!res.ok) {
@@ -442,7 +506,18 @@ async function callModelRaw(
       `模型返回内容为空${finishReason ? `（finish_reason=${finishReason}）` : ''}，请检查 Base URL 与模型名称是否正确。`
     );
   }
-  return text;
+
+  const ou = data.usage;
+  const usage: TokenUsage | undefined = ou
+    ? {
+        promptTokens: ou.prompt_tokens || 0,
+        completionTokens: ou.completion_tokens || 0,
+        thoughtTokens: ou.completion_tokens_details?.reasoning_tokens || undefined,
+        totalTokens: ou.total_tokens || (ou.prompt_tokens || 0) + (ou.completion_tokens || 0),
+      }
+    : undefined;
+
+  return { text, usage };
 }
 
 export async function generateWithLlm(input: GenerateWithLlmInput): Promise<GenerateWithLlmResult> {
@@ -451,18 +526,37 @@ export async function generateWithLlm(input: GenerateWithLlmInput): Promise<Gene
   }
 
   if (input.mode === 'patch') {
-    const patchPrompt = buildPatchUserPrompt(input);
-    const rawPatchText = await callModelRaw(input.llmConfig, PATCH_SYSTEM_PROMPT, patchPrompt, 16384, input.signal);
+    const syncPrd = input.syncPrd !== false;
+    const targetModuleIds = input.targetModule
+      ? [input.targetModule.id]
+      : input.openAnnotations.length > 0 && input.openAnnotations.every((a) => Boolean(a.moduleId))
+        ? Array.from(new Set(input.openAnnotations.map((a) => a.moduleId!)))
+        : [];
+    const includeScript =
+      Boolean(input.targetModule) ||
+      Boolean(input.extraInstruction?.trim()) ||
+      input.openAnnotations.some((a) => a.intent !== 'style');
+
+    const sliceResult = buildSlicedHtmlContext(input.currentPrototypeHtml, targetModuleIds, includeScript);
+    const patchPrompt = buildPatchUserPrompt(input, {
+      htmlContext: sliceResult.htmlContext,
+      sliced: sliceResult.sliced,
+      syncPrd,
+    });
+
+    const patchCall = await callModelRaw(input.llmConfig, PATCH_SYSTEM_PROMPT, patchPrompt, 16384, input.signal);
+    const rawPatchText = patchCall.text;
     const summary = extractTag(rawPatchText, 'SUMMARY') || '已完成局部原型与 PRD 更新。';
     const htmlPatchRaw = extractTag(rawPatchText, 'HTML_PATCH') || rawPatchText;
-    const prdPatchRaw = extractTag(rawPatchText, 'PRD_PATCH') || '';
+    const prdPatchRaw = syncPrd ? extractTag(rawPatchText, 'PRD_PATCH') || '' : '';
     const updatedModules = parseModulesJson(rawPatchText) ?? input.currentModules;
 
     const htmlPatched = applySearchReplacePatches(input.currentPrototypeHtml, htmlPatchRaw);
     if (htmlPatched.appliedCount > 0) {
-      const prdPatchedResult = prdPatchRaw.trim()
-        ? applySearchReplacePatches(input.currentPrdMarkdown, prdPatchRaw)
-        : { result: input.currentPrdMarkdown, appliedCount: 0, totalBlocks: 0, failedBlocks: 0 };
+      const prdPatchedResult =
+        syncPrd && prdPatchRaw.trim()
+          ? applySearchReplacePatches(input.currentPrdMarkdown, prdPatchRaw)
+          : { result: input.currentPrdMarkdown, appliedCount: 0, totalBlocks: 0, failedBlocks: 0 };
 
       const warnings: string[] = [];
       if (htmlPatched.failedBlocks > 0) {
@@ -479,23 +573,31 @@ export async function generateWithLlm(input: GenerateWithLlmInput): Promise<Gene
         modules: updatedModules,
         appliedMode: 'patch',
         patchWarning: warnings.length > 0 ? `${warnings.join('，')}，建议核对结果或再次局部重绘` : undefined,
+        tokenUsage: patchCall.usage,
+        contextSliced: sliceResult.sliced,
+        savedInputChars: sliceResult.savedChars,
       };
     }
 
     const directHtml = extractTag(rawPatchText, 'PROTOTYPE_HTML');
     if (directHtml && directHtml.toLowerCase().includes('<html')) {
-      const prdDirect = extractTag(rawPatchText, 'PRD_MD');
-      const prdPatched = prdDirect
-        ? prdDirect
-        : prdPatchRaw.trim()
-          ? applySearchReplacePatches(input.currentPrdMarkdown, prdPatchRaw).result
-          : input.currentPrdMarkdown;
+      const prdDirect = syncPrd ? extractTag(rawPatchText, 'PRD_MD') : null;
+      const prdPatched = !syncPrd
+        ? input.currentPrdMarkdown
+        : prdDirect
+          ? prdDirect
+          : prdPatchRaw.trim()
+            ? applySearchReplacePatches(input.currentPrdMarkdown, prdPatchRaw).result
+            : input.currentPrdMarkdown;
       return {
         summary,
         prdMarkdown: prdPatched,
         prototypeHtml: directHtml,
         modules: updatedModules,
         appliedMode: 'patch',
+        tokenUsage: patchCall.usage,
+        contextSliced: sliceResult.sliced,
+        savedInputChars: sliceResult.savedChars,
       };
     }
 
@@ -505,19 +607,36 @@ export async function generateWithLlm(input: GenerateWithLlmInput): Promise<Gene
       reason: 'HTML patch did not match current source, falling back to full regenerate',
     });
     const fallbackInput: GenerateWithLlmInput = { ...input, mode: 'regenerate' };
-    const rawFullText = await callModelRaw(
+    const fullCall = await callModelRaw(
       input.llmConfig,
       SYSTEM_PROMPT,
       buildUserPrompt(fallbackInput),
       32768,
       input.signal
     );
-    return parseLlmOutput(rawFullText, input.currentPrdMarkdown, 'regenerate', input.currentModules);
+    const parsedFull = parseLlmOutput(
+      fullCall.text,
+      input.currentPrdMarkdown,
+      'regenerate',
+      input.currentModules
+    );
+    return {
+      ...parsedFull,
+      tokenUsage: mergeTokenUsage(patchCall.usage, fullCall.usage),
+      contextSliced: false,
+      savedInputChars: 0,
+    };
   }
 
   const userPrompt = buildUserPrompt(input);
-  const rawText = await callModelRaw(input.llmConfig, SYSTEM_PROMPT, userPrompt, 32768, input.signal);
-  return parseLlmOutput(rawText, input.currentPrdMarkdown, input.mode, input.currentModules);
+  const fullCall = await callModelRaw(input.llmConfig, SYSTEM_PROMPT, userPrompt, 32768, input.signal);
+  const parsed = parseLlmOutput(fullCall.text, input.currentPrdMarkdown, input.mode, input.currentModules);
+  return {
+    ...parsed,
+    tokenUsage: fullCall.usage,
+    contextSliced: false,
+    savedInputChars: 0,
+  };
 }
 
 export async function auditMissingModulesWithLlm(input: {
@@ -526,12 +645,12 @@ export async function auditMissingModulesWithLlm(input: {
   existingModules: ModuleSpec[];
   missingDomModules: DetectedDomModule[];
   llmConfig: LlmConfig;
-}): Promise<ModuleSpec[]> {
+}): Promise<{ modules: ModuleSpec[]; tokenUsage?: TokenUsage }> {
   if (!input.llmConfig.model.trim()) {
     throw new Error('请先在模型设置中填写模型名称（Model）。');
   }
   if (input.missingDomModules.length === 0) {
-    return [];
+    return { modules: [] };
   }
 
   const maxNum = input.existingModules.reduce((acc, m) => {
@@ -556,20 +675,22 @@ JSON 对象字段要求：id, name, category ("main"|"tab"|"overlay"), selector,
 【当前原型 HTML】
 ${input.currentPrototypeHtml}`;
 
-  const rawText = await callModelRaw(input.llmConfig, systemPrompt, userPrompt, 4096);
-  const parsed = parseModulesJson(rawText);
+  const callRes = await callModelRaw(input.llmConfig, systemPrompt, userPrompt, 4096);
+  const parsed = parseModulesJson(callRes.text);
   if (parsed && parsed.length > 0) {
-    return parsed;
+    return { modules: parsed, tokenUsage: callRes.usage };
   }
 
   // 若模型未包 <MODULES_JSON> 标签，直接尝试解析裸 JSON 数组
   try {
-    const cleaned = stripCodeFence(rawText);
+    const cleaned = stripCodeFence(callRes.text);
     const arrMatch = cleaned.match(/\[[\s\S]*\]/);
     if (arrMatch) {
       const wrapped = `<MODULES_JSON>${arrMatch[0]}</MODULES_JSON>`;
       const fallback = parseModulesJson(wrapped);
-      if (fallback && fallback.length > 0) return fallback;
+      if (fallback && fallback.length > 0) {
+        return { modules: fallback, tokenUsage: callRes.usage };
+      }
     }
   } catch {
     // 忽略并抛出统一提示
@@ -581,8 +702,8 @@ export async function testLlmConnection(config: LlmConfig): Promise<{ ok: boolea
   if (!config.model.trim()) {
     throw new Error('请填写模型名称。');
   }
-  const reply = await callModelRaw(config, '你是一个连通性测试助手。', '请只回复 OK 两个字母。', 2048);
-  return { ok: true, reply: reply.trim().slice(0, 80) };
+  const res = await callModelRaw(config, '你是一个连通性测试助手。', '请只回复 OK 两个字母。', 2048);
+  return { ok: true, reply: res.text.trim().slice(0, 80) };
 }
 
 export async function fetchAvailableModels(config: LlmConfig): Promise<string[]> {

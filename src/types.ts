@@ -56,6 +56,13 @@ export interface DetectedDomModule {
   isHidden: boolean;
 }
 
+export interface TokenUsage {
+  promptTokens: number;
+  completionTokens: number;
+  thoughtTokens?: number;
+  totalTokens: number;
+}
+
 export interface VersionSnapshot {
   version: number;
   createdAt: string;
@@ -64,6 +71,9 @@ export interface VersionSnapshot {
   prdMarkdown: string;
   prototypeHtml: string;
   modules?: ModuleSpec[];
+  tokenUsage?: TokenUsage;
+  contextSliced?: boolean;
+  syncPrd?: boolean;
 }
 
 export interface PrdProject {
@@ -80,6 +90,7 @@ export interface PrdProject {
   prototypeHtml: string;
   annotations: AnnotationItem[];
   modules?: ModuleSpec[];
+  totalTokenUsage?: TokenUsage;
   versions: VersionSnapshot[];
 }
 
