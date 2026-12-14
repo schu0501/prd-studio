@@ -1,14 +1,19 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy, Download, FolderOpen, Terminal } from 'lucide-react';
-import type { PrdProject } from '../types';
+import type { LlmConfig, PrdProject } from '../types';
 import { getPlatformPreset } from '../utils/platformPresets';
 import { buildFullPrdMarkdown, buildStandaloneExportHtml } from '../utils/prdExport';
 import { formatHandoffChecks, inspectHandoff, type HandoffCheck } from '../utils/handoff';
 import { HandoffChecklist, useFileCheck, type HandoffTarget } from './HandoffChecklist';
+import { HandoffReview, type HandoffReviewState } from './HandoffReview';
 
 interface ExportAgentViewProps {
   project: PrdProject;
   prdDirty: boolean;
+  llmConfig: LlmConfig;
+  review: HandoffReviewState | null;
+  onReview: (review: HandoffReviewState | null) => void;
+  onSettings: () => void;
   onNavigate: (target: HandoffTarget) => void;
 }
 
@@ -22,7 +27,7 @@ function downloadFile(filename: string, content: string, mimeType: string) {
   URL.revokeObjectURL(url);
 }
 
-export function ExportAgentView({ project, prdDirty, onNavigate }: ExportAgentViewProps) {
+export function ExportAgentView({ project, prdDirty, llmConfig, review, onReview, onSettings, onNavigate }: ExportAgentViewProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [openingFolder, setOpeningFolder] = useState(false);
   const [folderMsg, setFolderMsg] = useState<string | null>(null);
@@ -33,6 +38,7 @@ export function ExportAgentView({ project, prdDirty, onNavigate }: ExportAgentVi
   }, [project, prdDirty]);
   const { check, refresh } = useFileCheck(project);
   const checks = [...localChecks, check];
+  const questions = check.stale ? [] : review?.selected.map((index) => review.findings[index].question) ?? [];
 
   const dirPath = project.workspacePath || `workspace/${project.id}`;
   const pathSeparator = dirPath.includes('\\') ? '\\' : '/';
@@ -47,8 +53,9 @@ export function ExportAgentView({ project, prdDirty, onNavigate }: ExportAgentVi
     '- prototype.html（交互原型）',
     '- annotations.json（画布标注及状态）',
     '',
-    '交付前检查（仅核对静态结构和本地文件）',
+    '交付前检查',
     formatHandoffChecks([...localChecks, fileCheck]),
+    ...(fileCheck.stale ? [] : questions.map((question) => `- 待确认的业务问题 · ${question}`)),
     '',
     '1. 先确认待核对项和文件差异，遇到需求冲突请向我确认。',
     '2. 按模块拆解任务，核对权限及正常、空、加载和错误状态，落实尚未处理的标注。',
@@ -100,11 +107,41 @@ export function ExportAgentView({ project, prdDirty, onNavigate }: ExportAgentVi
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-3 sm:p-5">
       <HandoffChecklist checks={checks} version={project.currentVersion} onNavigate={onNavigate} onRefresh={refresh} />
+      <HandoffReview project={project} config={llmConfig} onSettings={onSettings}
+        review={check.stale ? null : review} onReview={onReview} />
       {copyError && (
         <p role="alert" className="sticky top-1 z-10 rounded-lg border border-amber-600 bg-slate-900 p-2 text-xs text-amber-200">
           无法写入剪贴板，请选中所需文字手动复制。
         </p>
       )}
+      <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-bold text-indigo-200">
+            <Terminal className="h-4 w-4 text-indigo-400" />
+            研发 Agent 交接指令
+            {questions.length > 0 && <span className="text-xs font-normal">已附 {questions.length} 个问题</span>}
+          </div>
+          <button
+            type="button"
+            disabled={check.pending}
+            onClick={async () => {
+              const latest = await refresh();
+              if (latest) await handleCopy('agentPrompt', agentPrompt(latest));
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
+          >
+            {copiedKey === 'agentPrompt' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {copiedKey === 'agentPrompt' ? '已复制指令' : '复制研发指令'}
+          </button>
+        </div>
+        <details className="mt-2 text-xs text-slate-300">
+          <summary className="cursor-pointer hover:text-white">预览完整指令</summary>
+          <pre className="mt-3 whitespace-pre-wrap wrap-anywhere rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono leading-relaxed text-slate-200">
+            {agentPrompt(check)}
+          </pre>
+        </details>
+      </div>
+
       <div className="rounded-2xl border border-slate-800 bg-slate-900 p-4 shadow-xs sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -177,30 +214,6 @@ export function ExportAgentView({ project, prdDirty, onNavigate }: ExportAgentVi
             </div>
           ))}
         </div>
-      </div>
-
-      <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm font-bold text-indigo-200">
-            <Terminal className="h-4 w-4 text-indigo-400" />
-            研发 Agent 交接指令
-          </div>
-          <button
-            type="button"
-            disabled={check.pending}
-            onClick={async () => {
-              const latest = await refresh();
-              if (latest) await handleCopy('agentPrompt', agentPrompt(latest));
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500"
-          >
-            {copiedKey === 'agentPrompt' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            {copiedKey === 'agentPrompt' ? '已复制指令' : '复制研发指令'}
-          </button>
-        </div>
-        <pre className="mt-3 overflow-x-auto whitespace-pre-wrap wrap-anywhere rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs leading-relaxed text-slate-200">
-          {agentPrompt(check)}
-        </pre>
       </div>
     </div>
   );

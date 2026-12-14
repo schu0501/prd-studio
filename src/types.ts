@@ -110,6 +110,13 @@ export interface HandoffFileCheck {
   status: 'ok' | 'missing' | 'changed' | 'unreadable';
 }
 
+export interface HandoffFinding {
+  prd: string;
+  html: string;
+  question: string;
+  quotesMatched: boolean;
+}
+
 export interface GenerationCandidate {
   projectId: string;
   baseUpdatedAt: string;

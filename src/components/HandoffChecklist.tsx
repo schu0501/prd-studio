@@ -22,7 +22,7 @@ export function useFileCheck({ id, updatedAt }: PrdProject) {
       const data: { updatedAt: string; files: HandoffFileCheck[] } = await response.json();
       result = data.updatedAt === updatedAt
         ? inspectFiles(data.files)
-        : { title: '交付文件', summary: '项目已更新', issues: ['请保留草稿，并从项目列表重新打开最新版本。'] };
+        : { title: '交付文件', summary: '项目已更新', stale: true, issues: ['请保留草稿，并从项目列表重新打开最新版本。'] };
     } catch {
       result = { title: '交付文件', summary: '未能核对', issues: ['请检查本地服务和项目目录后重试。'] };
     }

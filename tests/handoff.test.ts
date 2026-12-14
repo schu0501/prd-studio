@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { checkHandoffFiles, handoffFiles } from '../server/handoffFiles.ts';
+import { reviewHandoffWithLlm } from '../server/llmClient.ts';
 import { createSampleProject } from '../server/sampleProject.ts';
 import { formatHandoffChecks, inspectFiles, inspectHandoff } from '../src/utils/handoff.ts';
 
@@ -98,4 +99,41 @@ test('标注定位变化与缺失正文不会被误判为通过', () => {
   assert.match(text, /缺少正文/);
   assert.match(text, /不在原模块 M2/);
   assert.match(text, /元素类型已由 button 变为 div/);
+});
+
+const config = {
+  presetId: 'ollama', provider: 'openai-compatible' as const,
+  baseUrl: 'http://localhost', apiKey: '', model: 'fixture',
+};
+
+test('语义核对仅提交 PRD 与 HTML，核对引文并返回本次用量', async (t) => {
+  const prd = '仅管理员可停用';
+  const html = '<button>暂停</button>';
+  const items = [
+    { prd: '管理员', html: '暂停', question: '是否需要显式权限校验？' },
+    { prd: '', html: '不存在的引文', question: '是否遗漏提示？' },
+  ];
+  const request = t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    const body = JSON.parse(String(options.body));
+    assert.deepEqual(JSON.parse(body.messages[1].content), { prd, html });
+    return Response.json({
+      choices: [{ message: { content: '```json\n' + JSON.stringify(items) + '\n```' } }],
+      usage: { prompt_tokens: 100, completion_tokens: 50 },
+    });
+  });
+  const result = await reviewHandoffWithLlm(config, prd, html);
+  assert.deepEqual(result.findings.map((item) => item.quotesMatched), [true, false]);
+  assert.equal(result.tokenUsage?.totalTokens, 150);
+  assert.equal(request.mock.callCount(), 1);
+});
+
+test('无证据或损坏的 AI 输出不能作为检查通过，空数组允许表示未发现问题', async (t) => {
+  const responses = ['无冲突', '{}', '[null]', '[{"prd":"","html":"","question":"无依据"}]', '[]'];
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    choices: [{ message: { content: responses.shift() } }],
+  }));
+  const run = () => reviewHandoffWithLlm(config, '需求', '<div></div>');
+  for (let i = 0; i < 4; i++) await assert.rejects(run, /核对清单/);
+  assert.deepEqual((await run()).findings, []);
+  assert.equal(request.mock.callCount(), 5);
 });

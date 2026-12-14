@@ -89,6 +89,10 @@ Open the Agent export tab to check the saved project locally without an API key.
 - **Pins** — Review required and suggested changes, missing or ambiguous selectors, and pins that moved to another module. Open pins can go to the developer. The static check includes hidden regions. Verify script-generated elements manually.
 - **Files** — Compare the four handoff files with the saved project. Copying the agent instructions checks the files again and includes the findings. Checks leave external edits untouched. Downloads use the version saved in the workbench.
 
+For a business rule review, manually start the optional AI check. It sends the saved PRD (including module specs and open pins) and prototype source to the configured model, which may incur charges. Usage is shown separately when reported. The review does not write to the project or its saved token total.
+
+Verify the excerpts and select the questions to include in the handoff. The latest result stays in memory when you switch tabs on the same revision. Run the review again after saving changes.
+
 ## Local Workspace Layout
 
 Every project is saved as clean, Git-friendly local files under `workspace/<project-id>/`:

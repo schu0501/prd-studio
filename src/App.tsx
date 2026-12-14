@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { AnnotationPopoverModal } from './components/AnnotationPopoverModal';
 import { ExportAgentView } from './components/ExportAgentView';
+import type { HandoffReviewState } from './components/HandoffReview';
 import { ModuleSpecPanel } from './components/ModuleSpecPanel';
 import { NewProjectModal } from './components/NewProjectModal';
 import { PrdEditorView } from './components/PrdEditorView';
@@ -84,6 +85,7 @@ export default function App() {
   const [rightTab, setRightTab] = useState<RightPanelTab>('annotations');
   const [showStyleConfig, setShowStyleConfig] = useState(false);
   const [previewVersion, setPreviewVersion] = useState<number | null>(null);
+  const [handoffReview, setHandoffReview] = useState<HandoffReviewState | null>(null);
   const [detectedModules, setDetectedModules] = useState<DetectedDomModule[]>([]);
   const [auditingModules, setAuditingModules] = useState(false);
 
@@ -905,6 +907,11 @@ export default function App() {
               key={`${activeProject.id}:${activeProject.updatedAt}`}
               project={activeProject}
               prdDirty={prdDirty}
+              llmConfig={llmConfig}
+              review={handoffReview?.projectId === activeProject.id && handoffReview.updatedAt === activeProject.updatedAt
+                ? handoffReview : null}
+              onReview={setHandoffReview}
+              onSettings={() => setShowSettings(true)}
               onNavigate={(target) => {
                 setPreviewVersion(null);
                 if (target === 'modules' || target === 'annotations') {

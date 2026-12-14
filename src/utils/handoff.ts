@@ -7,6 +7,7 @@ export interface HandoffCheck {
   issues: string[];
   target?: 'prd' | 'modules' | 'annotations' | 'prototype';
   pending?: boolean;
+  stale?: boolean;
 }
 
 const specFields = [

@@ -7,12 +7,14 @@ import { acceptCandidate, RevisionConflict } from './review.ts';
 import type { GenerationCandidate, DetectedDomModule, LlmConfig, PrdProject, PrdProjectSummary, TargetPlatformId } from '../src/types.ts';
 import { DEFAULT_TARGET_PLATFORM_ID, formatPlatformSpec } from '../src/utils/platformPresets.ts';
 import { checkHandoffFiles, handoffFiles } from './handoffFiles.ts';
+import { buildFullPrdMarkdown } from '../src/utils/prdExport.ts';
 import { DEFAULT_UI_STYLE_PRESET_ID, formatUiStyleSpec } from '../src/utils/uiStylePresets.ts';
 import {
   auditMissingModulesWithLlm,
   fetchAvailableModels,
   generateWithLlm,
   mergeTokenUsage,
+  reviewHandoffWithLlm,
   testLlmConnection,
 } from './llmClient.ts';
 import { createSampleProject, createStarterPrdMarkdown, createStarterPrototypeHtml } from './sampleProject.ts';
@@ -277,6 +279,31 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
             }
             const models = await fetchAvailableModels(body.llmConfig);
             sendJson(res, 200, { models });
+            return;
+          }
+
+          if (method === 'POST' && urlPath === '/llm/review-handoff') {
+            if (req.headers['content-type']?.split(';')[0].trim() !== 'application/json' ||
+                (req.headers.origin && req.headers.origin !== `http://${req.headers.host}` &&
+                 req.headers.origin !== `https://${req.headers.host}`)) {
+              sendJson(res, 403, { error: '请从本地工作台发起核对。' });
+              return;
+            }
+            const body = await readJsonBody<{ projectId?: string; updatedAt?: string; llmConfig?: LlmConfig }>(req);
+            if (!body.projectId || !body.llmConfig || !body.updatedAt) {
+              sendJson(res, 400, { error: '缺少项目、保存时间或模型配置。' });
+              return;
+            }
+            const project = await readProjectFromDisk(body.projectId);
+            if (project.updatedAt !== body.updatedAt) throw new RevisionConflict();
+            if (res.destroyed) return;
+            const controller = new AbortController();
+            res.once('close', () => controller.abort());
+            const result = await reviewHandoffWithLlm(
+              body.llmConfig, buildFullPrdMarkdown(project), project.prototypeHtml, controller.signal
+            );
+            if ((await readProjectFromDisk(body.projectId)).updatedAt !== project.updatedAt) throw new RevisionConflict();
+            sendJson(res, 200, result);
             return;
           }
 
