@@ -1,27 +1,102 @@
-# PRD Studio — 本地可视化 PRD 工作台
+# PRD Studio
 
-无需敲命令行，双击即可在浏览器打开的本地可视化 PRD 工具：
-**一句话生成可交互原型与 PRD → 在界面元素上直接点选打标 → 一键按标注重新生成 → 自动落盘 `PRD.md` + `prototype.html` 供任意 AI Agent 研发。**
+**Local-first visual PRD & interactive prototype workbench built for the AI Coding era.**
 
-## 一键启动（无需命令行）
+Turn a one-line idea into an interactive HTML prototype and structured `PRD.md`, click directly on UI elements to drop numbered review pins, regenerate **only the affected modules** to save tokens, and export an agent-ready handoff package for **Antigravity, Cursor, Claude Code, or Codex**.
 
-1. 双击根目录下的 **`启动PRD工作台.bat`**。
-2. 首次启动会自动安装依赖并打开浏览器访问 `http://127.0.0.1:5178`。
-3. 如首次尚未配置模型密钥，页面内置了「风控审批后台（示例）」供你直接体验元素打标与版本管理。
+[简体中文文档](./README_CN.md) · [Quick Start](#quick-start-30-seconds) · [Why PRD Studio](#why-prd-studio) · [Architecture](#how-it-works)
 
-## 标准 4 步可视化工作流
+---
 
-1. **配置模型 API（仅首次）**：点击左下角 **模型 API 设置**，选择 Gemini / DeepSeek / OpenAI / 本地 Ollama 或中转站，填好后点击「测试连接」并保存（密钥仅存本机浏览器）。
-2. **新建并生成原型**：点击左上角 **新建 PRD**，输入项目名称与一句话需求，勾选立即生成即可在画布看到真实可点击的交互原型，同时自动生成结构化 `PRD.md`。
-3. **画布直接点选打标**：点击顶部 **标注模式**，鼠标悬停并点击页面任意按钮/表格/表单，选择批注类型与优先级并写明修改意见，画布会自动落下一枚带编号的图钉。
-4. **按标注重新生成 & 交付研发**：
-   - 点击右下角 **根据 N 条待处理标注重新生成**，AI 会精准修改对应界面、更新版本号并把这批标注标为「已应用」。
-   - 定稿后切换到 **导出给 Agent** 标签页，一键复制完整研发指令发给 **Antigravity / Cursor / Claude Code** 即可开始前后端开发。
+## Why PRD Studio?
 
-## 本地数据落盘位置
+When prototyping with general chat UIs, you usually hit three walls: vague text feedback ("move that filter slightly left"), full-page rewrites that break working parts and burn tokens, and specs drifting out of sync with the actual UI.
 
-所有项目均自动保存在本机 `workspace/<项目ID>/` 下：
-- `PRD.md`：结构化需求文档（含未处理画布标注附录）
-- `prototype.html`：独立可打开的单文件可交互原型
-- `annotations.json`：结构化元素标注数据
-- `project.json`：完整版本历史快照
+| Workflow | General AI Chat Prototyping | PRD Studio |
+| :--- | :--- | :--- |
+| **Giving UI Feedback** | Describe element positions in long chat prompts | **Click directly on any button/table/form** to drop a numbered pin with priority & note |
+| **Iterating on Prototypes** | Resends & rewrites the entire HTML file every turn | **Module-sliced HTML context (`data-prd-module`)** + Search/Replace patch engine + live token counter |
+| **Spec & Prototype Sync** | PRD lives in one doc, prototype in another | **Side-by-side module-linked PRD & interactive preview**, versioned together |
+| **Offline & Asset Stability** | Breaks when external Tailwind CDN fails | **Self-hosted `@tailwindcss/browser`** bundled locally, standalone `prototype.html` |
+| **Handoff to Coding Agents** | Copy-paste scattered chat snippets | **One-click Agent Handoff** exporting `PRD.md`, `prototype.html`, and structured `annotations.json` |
+
+---
+
+## How It Works
+
+```mermaid
+flowchart LR
+  A["One-line Idea / Prompt"] --> B["Interactive HTML Prototype<br/>+ Module-Split PRD.md"]
+  B --> C["Click Canvas Elements<br/>Drop Numbered Pins"]
+  C --> D["Slice Affected Modules<br/>Search/Replace Patch"]
+  D --> B
+  B --> E["Export to Coding Agent<br/>Cursor / Claude Code / Antigravity / Codex"]
+```
+
+### Core Engineering Highlights
+
+- **Canvas Pin-to-Patch**: Toggle annotation mode to hover and pin any DOM element inside the live iframe prototype, complete with module linking, issue type, and priority.
+- **Token-Saving Module Slicer (`server/htmlSlicer.ts`)**: When pending pins touch 1–3 modules (`data-prd-module`), PRD Studio extracts only those module subtrees and the inline script block instead of shipping the entire HTML document—and can skip full PRD rewrites during pure UI tweaks while displaying real-time token usage.
+- **Local-First, Zero Vendor Lock-In**: Projects are atomically persisted to plain local files (`workspace/<project-id>/`) with full version snapshots and rollback. Model configs and keys stay on your machine (`.llm-config.json` is gitignored).
+- **BYOK + Local Ollama**: Built-in presets for **Google Gemini**, **DeepSeek**, **OpenAI**, **OpenRouter / any OpenAI-compatible endpoint**, and **keyless local Ollama**.
+
+---
+
+## Quick Start (30 Seconds)
+
+**Prerequisites**: Node.js `>= 20`
+
+```bash
+git clone https://github.com/schu0501/prd-studio.git
+cd prd-studio
+npm install
+npm run dev
+```
+
+Open `http://127.0.0.1:5178` in your browser.
+
+> **Try Without an API Key First**: When `workspace/` is empty on first launch, PRD Studio automatically initializes a built-in static sample (**Risk Control Console**). You can immediately explore interactive preview, canvas pin annotations, module-linked PRD editing, version history, and Agent handoff export **without configuring any API key**. Configure a cloud model key (or local Ollama) whenever you are ready to generate new prototypes or run AI pin-based patches.
+
+### Windows One-Click Desktop Launcher (Optional)
+
+Windows users can double-click `启动PRD工作台.bat` (or run `创建桌面快捷方式.bat` to create a borderless desktop shortcut via `PRD-Studio.vbs`). Stop the background server anytime with `停止PRD工作台.bat`.
+
+---
+
+## Supported Model Providers
+
+Configure in the bottom-left **Model API Settings** panel (supports one-click connection test and fetching available models):
+
+- **Google Gemini** (Official API)
+- **DeepSeek** (`deepseek-chat` / `deepseek-reasoner`)
+- **OpenAI** (`gpt-4.1` / `gpt-4o` / `o4-mini`)
+- **Local Ollama** (No API key required, `http://127.0.0.1:11434/v1`)
+- **Custom OpenAI-Compatible** (OpenRouter, LiteLLM, self-hosted gateways)
+
+---
+
+## Local Workspace Layout
+
+Every project is saved as clean, Git-friendly local files under `workspace/<project-id>/`:
+
+```text
+workspace/<project-id>/
+├── PRD.md            # Structured PRD with module specs & pending pin appendix
+├── prototype.html    # Standalone interactive HTML prototype (double-click ready)
+├── annotations.json  # Structured element pin annotations & statuses
+└── project.json      # Full metadata and version history snapshots
+```
+
+---
+
+## Development & Verification
+
+```bash
+npm test       # Run core unit tests (HTML slicer, workspace store, patch safety)
+npm run typecheck
+npm run build
+```
+
+## License
+
+[MIT](./LICENSE)

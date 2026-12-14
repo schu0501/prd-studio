@@ -1,8 +1,22 @@
 {
   "name": "prd-studio",
-  "private": true,
   "version": "0.1.0",
+  "description": "Local-first visual PRD & interactive prototype studio: pin-to-patch UI edits, module-sliced HTML context to save tokens, and one-click handoff to Coding Agents.",
+  "license": "MIT",
   "type": "module",
+  "keywords": [
+    "prd",
+    "prototype",
+    "ai-coding",
+    "vibe-coding",
+    "coding-agent",
+    "visual-annotation",
+    "local-first"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/schu0501/prd-studio.git"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
