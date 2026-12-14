@@ -6,7 +6,7 @@ import type { Connect, Plugin } from 'vite';
 import { acceptCandidate, RevisionConflict } from './review.ts';
 import type { GenerationCandidate, DetectedDomModule, LlmConfig, PrdProject, PrdProjectSummary, TargetPlatformId } from '../src/types.ts';
 import { DEFAULT_TARGET_PLATFORM_ID, formatPlatformSpec } from '../src/utils/platformPresets.ts';
-import { buildFullPrdMarkdown } from '../src/utils/prdExport.ts';
+import { checkHandoffFiles, handoffFiles } from './handoffFiles.ts';
 import { DEFAULT_UI_STYLE_PRESET_ID, formatUiStyleSpec } from '../src/utils/uiStylePresets.ts';
 import {
   auditMissingModulesWithLlm,
@@ -43,10 +43,7 @@ async function persistProject(project: PrdProject, expected?: string): Promise<P
     const { workspacePath: _ignored, ...cleanProject } = project;
     await Promise.all([
       writeFileAtomic(path.join(dir, 'project.json'), JSON.stringify(cleanProject, null, 2)),
-      writeFileAtomic(path.join(dir, 'PRD.md'), buildFullPrdMarkdown(cleanProject)),
-      writeFileAtomic(path.join(dir, 'prototype.html'), cleanProject.prototypeHtml),
-      writeFileAtomic(path.join(dir, 'annotations.json'), JSON.stringify(cleanProject.annotations, null, 2)),
-      writeFileAtomic(path.join(dir, 'modules.json'), JSON.stringify(cleanProject.modules ?? [], null, 2)),
+      ...handoffFiles(cleanProject).map(({ name, content }) => writeFileAtomic(path.join(dir, name), content)),
     ]);
 
     return {
@@ -452,6 +449,19 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
             const child = spawn(cmd, [dir], { detached: true, stdio: 'ignore' });
             child.unref();
             sendJson(res, 200, { ok: true, path: dir });
+            return;
+          }
+
+          const checkMatch = urlPath.match(/^\/projects\/([^/]+)\/handoff$/);
+          if (method === 'GET' && checkMatch) {
+            const projectId = decodeURIComponent(checkMatch[1]);
+            const result = await enqueueProjectOp(projectId, async () => {
+              const project = await readProjectFromDisk(projectId);
+              const files = await checkHandoffFiles(resolveProjectDir(projectId), project);
+              return { updatedAt: project.updatedAt, files };
+            });
+            res.setHeader('Cache-Control', 'no-store');
+            sendJson(res, 200, result);
             return;
           }
 

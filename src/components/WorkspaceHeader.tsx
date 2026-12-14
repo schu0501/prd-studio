@@ -62,7 +62,7 @@ export function WorkspaceHeader({
   const [historyOpen, setHistoryOpen] = useState(false);
 
   return (
-    <header className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-800 bg-slate-900 px-3.5 py-2.5">
+    <header className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-800 bg-slate-900 px-2 py-2.5 sm:px-3.5">
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -77,37 +77,37 @@ export function WorkspaceHeader({
           <button
             type="button"
             onClick={() => onChangeMainTab('prototype')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
               mainTab === 'prototype'
                 ? 'bg-slate-800 text-slate-100 shadow-xs'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <MousePointerClick className="h-3.5 w-3.5" />
+            <MousePointerClick className="hidden h-3.5 w-3.5 min-[380px]:block" />
             交互原型
           </button>
           <button
             type="button"
             onClick={() => onChangeMainTab('prd')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
               mainTab === 'prd'
                 ? 'bg-slate-800 text-slate-100 shadow-xs'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <FileText className="h-3.5 w-3.5" />
+            <FileText className="hidden h-3.5 w-3.5 min-[380px]:block" />
             PRD 文档
           </button>
           <button
             type="button"
             onClick={() => onChangeMainTab('export')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
               mainTab === 'export'
                 ? 'bg-slate-800 text-slate-100 shadow-xs'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <Send className="h-3.5 w-3.5" />
+            <Send className="hidden h-3.5 w-3.5 min-[380px]:block" />
             导出给 Agent
           </button>
         </div>

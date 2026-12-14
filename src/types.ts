@@ -105,6 +105,11 @@ export interface PrdProjectSummary {
   workspacePath: string;
 }
 
+export interface HandoffFileCheck {
+  name: 'PRD.md' | 'prototype.html' | 'modules.json' | 'annotations.json';
+  status: 'ok' | 'missing' | 'changed' | 'unreadable';
+}
+
 export interface GenerationCandidate {
   projectId: string;
   baseUpdatedAt: string;

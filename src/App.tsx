@@ -15,6 +15,7 @@ import {
   Square,
   Trash2,
   Wand2,
+  X,
   Zap,
 } from 'lucide-react';
 import { AnnotationPopoverModal } from './components/AnnotationPopoverModal';
@@ -76,6 +77,10 @@ export default function App() {
   const [showPins, setShowPins] = useState(true);
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
+  const [compact, setCompact] = useState(() => window.matchMedia('(width < 64rem)').matches);
+  const [drawer, setDrawer] = useState<'left' | 'right' | null>(null);
+  const showLeft = compact ? drawer === 'left' : leftOpen;
+  const showRight = compact ? drawer === 'right' : rightOpen;
   const [rightTab, setRightTab] = useState<RightPanelTab>('annotations');
   const [showStyleConfig, setShowStyleConfig] = useState(false);
   const [previewVersion, setPreviewVersion] = useState<number | null>(null);
@@ -106,6 +111,16 @@ export default function App() {
   const pendingPreviewSelectorRef = useRef<string | null>(null);
   const generateAbortRef = useRef<AbortController | null>(null);
   const llmReady = isLlmReady(llmConfig);
+
+  useEffect(() => {
+    const media = window.matchMedia('(width < 64rem)');
+    function onResize() {
+      setCompact(media.matches);
+      setDrawer(null);
+    }
+    media.addEventListener('change', onResize);
+    return () => media.removeEventListener('change', onResize);
+  }, []);
 
   const showToast = useCallback((type: 'info' | 'success' | 'error', text: string) => {
     setBanner({ type, text });
@@ -287,6 +302,7 @@ export default function App() {
   };
 
   const handleSelectProject = async (id: string) => {
+    setDrawer(null);
     if (loadingProject || savingPrd || (activeProject?.id === id && prdDirty)) return;
     if (prdDirty) {
       if (!window.confirm('当前 PRD 文档有未保存的修改，切换项目将丢弃未保存内容，确定继续吗？')) {
@@ -434,6 +450,7 @@ export default function App() {
     generateNow: boolean;
   }) => {
     setShowNewProject(false);
+    setDrawer(null);
     try {
       const res = await fetch('/api/projects', {
         method: 'POST',
@@ -588,6 +605,7 @@ export default function App() {
   };
 
   const handlePreviewModule = (selector: string) => {
+    setDrawer(null);
     if (mainTab === 'prototype' && iframeRef.current?.contentWindow) {
       iframeRef.current.contentWindow.postMessage({ type: 'PREVIEW_MODULE', selector }, '*');
       return;
@@ -664,14 +682,18 @@ export default function App() {
           : '点「整页重绘」可按平台/风格重构，或先添加标注/指令';
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-950 text-slate-100">
+    <div className="flex h-dvh overflow-hidden bg-slate-950 text-slate-100"
+      onKeyDown={(event) => { if (event.key === 'Escape') setDrawer(null); }}>
+      {drawer && <button type="button" aria-label="关闭侧栏" onClick={() => setDrawer(null)}
+        className="fixed inset-0 z-30 bg-black/60" />}
       {/* 左栏：项目管理与模型配置 */}
-      {leftOpen && (
-        <aside className="flex w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-900">
+      {showLeft && (
+        <aside className="flex w-56 shrink-0 flex-col border-r border-slate-800 bg-slate-900 max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-40">
           <div className="border-b border-slate-800 px-3.5 py-3.5">
             <div className="flex items-center gap-2 text-indigo-400">
               <Layers className="h-4 w-4" />
               <span className="text-sm font-bold tracking-tight text-slate-100">PRD Studio</span>
+              {compact && <button type="button" autoFocus aria-label="收起项目栏" className="ml-auto p-1" onClick={() => setDrawer(null)}><X className="size-4" /></button>}
             </div>
             <p className="mt-0.5 text-[11px] text-slate-400">可视化 PRD 原型与标注工作台</p>
             <button
@@ -757,18 +779,18 @@ export default function App() {
       )}
 
       {/* 中栏：交互画布 / PRD 编辑器 / 导出给 Agent */}
-      <main className="flex min-w-0 flex-1 flex-col bg-slate-950">
+      <main inert={drawer !== null} className="flex min-w-0 flex-1 flex-col bg-slate-950">
         <WorkspaceHeader
-          leftOpen={leftOpen}
-          rightOpen={rightOpen}
+          leftOpen={showLeft}
+          rightOpen={showRight}
           mainTab={mainTab}
           activeProject={activeProject}
           previewVersion={previewVersion}
           showPins={showPins}
           annotateMode={annotateMode}
           viewport={viewport}
-          onToggleLeft={() => setLeftOpen((prev) => !prev)}
-          onToggleRight={() => setRightOpen((prev) => !prev)}
+          onToggleLeft={() => compact ? setDrawer('left') : setLeftOpen((prev) => !prev)}
+          onToggleRight={() => compact ? setDrawer('right') : setRightOpen((prev) => !prev)}
           onChangeMainTab={setMainTab}
           onChangePreviewVersion={setPreviewVersion}
           onRestoreVersion={handleRestoreVersion}
@@ -879,14 +901,29 @@ export default function App() {
               onSavePrd={handleSavePrd}
             />
           ) : (
-            <ExportAgentView project={activeProject} />
+            <ExportAgentView
+              key={`${activeProject.id}:${activeProject.updatedAt}`}
+              project={activeProject}
+              prdDirty={prdDirty}
+              onNavigate={(target) => {
+                setPreviewVersion(null);
+                if (target === 'modules' || target === 'annotations') {
+                  if (compact) setDrawer('right');
+                  else setRightOpen(true);
+                  setRightTab(target);
+                  setMainTab('prototype');
+                } else {
+                  setMainTab(target);
+                }
+              }}
+            />
           )}
         </div>
       </main>
 
       {/* 右栏：AI 生成控制 + 画布标注清单 */}
-      {rightOpen && (
-        <aside className="flex w-84 shrink-0 flex-col border-l border-slate-800 bg-slate-900">
+      {showRight && (
+        <aside className="flex w-84 max-w-full shrink-0 flex-col border-l border-slate-800 bg-slate-900 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40">
           <div className="border-b border-slate-800 p-3.5">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-xs font-bold text-slate-100">
@@ -898,6 +935,7 @@ export default function App() {
                   v{activeProject.currentVersion}
                 </span>
               )}
+              {compact && <button type="button" autoFocus aria-label="收起标注面板" className="p-1" onClick={() => setDrawer(null)}><X className="size-4" /></button>}
             </div>
 
             {/* 紧凑胶囊条：平台 + UI 风格（折叠避免长文案与下拉溢出） */}
@@ -1064,6 +1102,7 @@ export default function App() {
                       key={ann.id}
                       onClick={() => {
                         setSelectedAnnotationId(ann.id);
+                        setDrawer(null);
                         setMainTab('prototype');
                         iframeRef.current?.contentWindow?.postMessage({ type: 'FOCUS_PIN', pin: ann }, '*');
                       }}

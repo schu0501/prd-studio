@@ -11,6 +11,9 @@ export interface PickedElementPayload {
   yPct: number;
 }
 
+export const MODULE_FALLBACK_SELECTORS =
+  'header, section, [role="dialog"], [id*="modal"], [id*="drawer"], [id*="dialog"], [id*="sheet"], [id*="panel"]';
+
 const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
 (function() {
   if (window.__prdStudioBridgeInstalled) return;
@@ -236,7 +239,7 @@ const BRIDGE_SCRIPT = `<script data-prd-studio-ui="true">
 
     document.querySelectorAll('[data-prd-module]').forEach(addCandidate);
 
-    var fallbackSelectors = 'header, section, [role="dialog"], [id*="modal"], [id*="drawer"], [id*="dialog"], [id*="sheet"], [id*="panel"]';
+    var fallbackSelectors = '${MODULE_FALLBACK_SELECTORS}';
     document.querySelectorAll(fallbackSelectors).forEach(function(el) {
       if (isStudioUi(el)) return;
       var covered = seen.some(function(existing) {

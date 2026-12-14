@@ -81,6 +81,14 @@ Configure in the bottom-left **Model API Settings** panel (supports one-click co
 
 ---
 
+## Before handing off to an agent
+
+Open the Agent export tab to check the saved project locally without an API key.
+
+- **PRD and modules** — Check for unsaved PRD edits, empty or starter content, duplicate module IDs, unmapped regions, and incomplete specifications.
+- **Pins** — Review required and suggested changes, missing or ambiguous selectors, and pins that moved to another module. Open pins can go to the developer. The static check includes hidden regions. Verify script-generated elements manually.
+- **Files** — Compare the four handoff files with the saved project. Copying the agent instructions checks the files again and includes the findings. Checks leave external edits untouched. Downloads use the version saved in the workbench.
+
 ## Local Workspace Layout
 
 Every project is saved as clean, Git-friendly local files under `workspace/<project-id>/`:
@@ -88,7 +96,8 @@ Every project is saved as clean, Git-friendly local files under `workspace/<proj
 ```text
 workspace/<project-id>/
 ├── PRD.md            # Structured PRD with module specs & pending pin appendix
-├── prototype.html    # Standalone interactive HTML prototype (double-click ready)
+├── prototype.html    # Interactive prototype source
+├── modules.json      # Module specifications and selectors
 ├── annotations.json  # Structured element pin annotations & statuses
 └── project.json      # Full metadata and version history snapshots
 ```
