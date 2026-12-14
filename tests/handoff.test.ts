@@ -101,6 +101,14 @@ test('标注定位变化与缺失正文不会被误判为通过', () => {
   assert.match(text, /元素类型已由 button 变为 div/);
 });
 
+test('交付提示未保存的模块说明，保留已保存版本的完整度统计', () => {
+  const root = documentWith({});
+  const check = inspectHandoff(sample, false, root, 'M3').find((item) => item.title === '模块说明')!;
+  assert.equal(check.summary, '5/5 份填写完整');
+  assert.match(formatHandoffChecks([check]), /M3 模块说明尚未保存/);
+  assert.deepEqual(inspectHandoff(sample, false, root).find((item) => item.title === '模块说明')!.issues, []);
+});
+
 const config = {
   presetId: 'ollama', provider: 'openai-compatible' as const,
   baseUrl: 'http://localhost', apiKey: '', model: 'fixture',

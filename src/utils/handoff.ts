@@ -18,13 +18,14 @@ const specFields = [
   ['dataAndApis', '数据与接口'],
 ] as const;
 
-function inspectSpecs(modules: ModuleSpec[]): HandoffCheck {
+function inspectSpecs(modules: ModuleSpec[], dirtyModuleId: string | null): HandoffCheck {
   const issues: string[] = [];
   for (const spec of modules) {
     const missing = specFields.filter(([key]) => !spec[key]?.trim() || /^待补充|^TBD$/i.test(spec[key].trim()));
     if (missing.length) issues.push(`${spec.id} 待补充${missing.map(([, label]) => label).join('、')}。`);
   }
   const complete = modules.length - issues.length;
+  if (dirtyModuleId) issues.push(`${dirtyModuleId} 模块说明尚未保存，交付内容不含本次修改。`);
   if (modules.length === 0) issues.push('尚未编写模块说明。可在模块面板中为原型区域建卡。');
   return { title: '模块说明', summary: `${complete}/${modules.length} 份填写完整`, issues, target: 'modules' };
 }
@@ -106,7 +107,7 @@ function inspectPins(root: ParentNode, project: PrdProject): HandoffCheck {
   return { title: '画布标注', summary, issues, target: 'annotations' };
 }
 
-export function inspectHandoff(project: PrdProject, prdDirty: boolean, root: Document): HandoffCheck[] {
+export function inspectHandoff(project: PrdProject, prdDirty: boolean, root: Document, dirtyModuleId: string | null = null): HandoffCheck[] {
   const issues: string[] = [];
   if (prdDirty) issues.push('草稿尚未保存，本次交付只包含已保存的正文。');
   if (!project.prdMarkdown.replace(/^[ \t]*#+[ \t]+.*$/gm, '').trim()) issues.push('PRD 缺少正文，请补充需求与验收标准。');
@@ -117,7 +118,7 @@ export function inspectHandoff(project: PrdProject, prdDirty: boolean, root: Doc
   const coverage: HandoffCheck = starter
     ? { title: '原型覆盖', summary: '缺少原型', issues: ['请先生成可交互原型。'], target: 'prototype' }
     : inspectModules(root, modules);
-  return [prd, coverage, inspectSpecs(modules), inspectPins(root, project)];
+  return [prd, coverage, inspectSpecs(modules, dirtyModuleId), inspectPins(root, project)];
 }
 
 export function inspectFiles(files: HandoffFileCheck[]): HandoffCheck {

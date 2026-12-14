@@ -91,6 +91,11 @@ export default function App() {
 
   const [prdDraft, setPrdDraft] = useState('');
   const [prdDirty, setPrdDirty] = useState(false);
+  const [moduleDraft, setModuleDraft] = useState<ModuleSpec | null>(null);
+  const savedModule = moduleDraft && activeProject?.modules?.find((item) => item.id === moduleDraft.id);
+  const dirtyModuleId = moduleDraft && (Object.keys(moduleDraft) as (keyof ModuleSpec)[])
+    .some((field) => moduleDraft[field] !== savedModule?.[field]) ? moduleDraft.id : null;
+  const hasDraft = prdDirty || dirtyModuleId !== null;
   const [savingPrd, setSavingPrd] = useState(false);
 
   const [extraPrompt, setExtraPrompt] = useState('');
@@ -305,9 +310,9 @@ export default function App() {
 
   const handleSelectProject = async (id: string) => {
     setDrawer(null);
-    if (loadingProject || savingPrd || (activeProject?.id === id && prdDirty)) return;
-    if (prdDirty) {
-      if (!window.confirm('当前 PRD 文档有未保存的修改，切换项目将丢弃未保存内容，确定继续吗？')) {
+    if (loadingProject || savingPrd || (activeProject?.id === id && hasDraft)) return;
+    if (hasDraft) {
+      if (!window.confirm('PRD 或模块说明有未保存的修改，切换项目将丢弃草稿，确定继续吗？')) {
         return;
       }
     }
@@ -320,6 +325,7 @@ export default function App() {
       setActiveProject(data.project);
       setPrdDraft(data.project.prdMarkdown);
       setPrdDirty(false);
+      setModuleDraft(null);
       setPreviewVersion(null);
       setDetectedModules([]);
       setSelectedAnnotationId(null);
@@ -332,12 +338,13 @@ export default function App() {
   };
 
   const handleDeleteProject = async (id: string, name: string) => {
-    if (prdDirty || generating) return showToast('info', '请先保存草稿或结束生成。');
+    if (hasDraft || generating) return showToast('info', '请先保存草稿或结束生成。');
     if (!window.confirm(`确定删除项目「${name}」及其本地文件吗？`)) return;
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
       if (!res.ok) throw new Error('删除项目失败');
       await fetchProjectList();
+      setModuleDraft(null);
       showToast('info', `已删除项目「${name}」`);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : '删除失败');
@@ -358,8 +365,8 @@ export default function App() {
       return;
     }
 
-    if (prdDirty || savingPrd || loadingProject || previewVersion !== null) {
-      showToast('info', '请先保存 PRD 并返回当前版本，再开始生成。');
+    if (hasDraft || savingPrd || loadingProject || previewVersion !== null) {
+      showToast('info', '请先保存 PRD 和模块说明并返回当前版本，再开始生成。');
       return;
     }
     const controller = new AbortController();
@@ -405,7 +412,7 @@ export default function App() {
   };
 
   const canReview = candidate && candidate.projectId === activeProject?.id &&
-    candidate.baseUpdatedAt === activeProject.updatedAt && !prdDirty && !loadingProject;
+    candidate.baseUpdatedAt === activeProject.updatedAt && !hasDraft && !loadingProject;
   useEffect(() => {
     if (candidate && !canReview) {
       setCandidate(null);
@@ -418,6 +425,7 @@ export default function App() {
     const saved = await persistProjectPatch({}, { candidate, confirmedIds });
     setCandidate(null);
     setPrdDraft(saved.prdMarkdown);
+    setModuleDraft(null);
     setPreviewVersion(null);
     setExtraPrompt('');
     setAnnotateMode(false);
@@ -471,6 +479,7 @@ export default function App() {
       setActiveProject(data.project);
       setPrdDraft(data.project.prdMarkdown);
       setPrdDirty(false);
+      setModuleDraft(null);
       setPreviewVersion(null);
       setMainTab('prototype');
       await fetchProjectList(data.project.id);
@@ -575,7 +584,7 @@ export default function App() {
 
   const handleRestoreVersion = async (version: number) => {
     if (!activeProject) return;
-    if (prdDirty || generating) return showToast('info', '请先保存草稿或结束生成。');
+    if (hasDraft || generating) return showToast('info', '请先保存草稿或结束生成。');
     const snap = activeProject.versions.find((v) => v.version === version);
     if (!snap) return;
     try {
@@ -585,6 +594,7 @@ export default function App() {
         modules: snap.modules ?? activeProject.modules,
       });
       setPrdDraft(snap.prdMarkdown);
+      setModuleDraft(null);
       setPrdDirty(false);
       setPreviewVersion(null);
       window.setTimeout(() => {
@@ -597,12 +607,14 @@ export default function App() {
   };
 
   const handleUpdateModules = async (nextModules: ModuleSpec[]) => {
-    if (!activeProject) return;
+    if (!activeProject) return false;
     try {
       await persistProjectPatch({ modules: nextModules });
       showToast('success', '模块 PRD 说明已同步保存至 modules.json 与 PRD.md');
+      return true;
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : '保存模块说明失败');
+      return false;
     }
   };
 
@@ -700,7 +712,7 @@ export default function App() {
             <p className="mt-0.5 text-[11px] text-slate-400">可视化 PRD 原型与标注工作台</p>
             <button
               type="button"
-              onClick={() => prdDirty || generating ? showToast('info', '请先保存草稿或结束生成。') : setShowNewProject(true)}
+              onClick={() => hasDraft || generating ? showToast('info', '请先保存草稿或结束生成。') : setShowNewProject(true)}
               className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500"
             >
               <Plus className="h-4 w-4" />
@@ -898,7 +910,7 @@ export default function App() {
               savingPrd={savingPrd}
               onChangeDraft={(next) => {
                 setPrdDraft(next);
-                setPrdDirty(true);
+                setPrdDirty(next !== activeProject.prdMarkdown);
               }}
               onSavePrd={handleSavePrd}
             />
@@ -907,6 +919,7 @@ export default function App() {
               key={`${activeProject.id}:${activeProject.updatedAt}`}
               project={activeProject}
               prdDirty={prdDirty}
+              dirtyModuleId={dirtyModuleId}
               llmConfig={llmConfig}
               review={handoffReview?.projectId === activeProject.id && handoffReview.updatedAt === activeProject.updatedAt
                 ? handoffReview : null}
@@ -1074,7 +1087,12 @@ export default function App() {
 
             {rightTab === 'modules' ? (
               <ModuleSpecPanel
+                key={activeProject?.id}
                 modules={projectModules}
+                editingDraft={moduleDraft}
+                draftDirty={dirtyModuleId !== null}
+                setEditingDraft={setModuleDraft}
+                autoPreview={!compact}
                 detectedModules={detectedModules}
                 annotations={activeProject?.annotations}
                 generating={generating}

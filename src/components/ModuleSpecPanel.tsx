@@ -17,13 +17,17 @@ import type { AnnotationItem, DetectedDomModule, ModuleCategory, ModuleSpec } fr
 
 interface ModuleSpecPanelProps {
   modules: ModuleSpec[];
+  editingDraft: ModuleSpec | null;
+  draftDirty: boolean;
+  setEditingDraft: (draft: ModuleSpec | null) => void;
+  autoPreview: boolean;
   detectedModules: DetectedDomModule[];
   annotations?: AnnotationItem[];
   generating: boolean;
   auditing: boolean;
   onRescanDom: () => void;
   onPreviewModule: (selector: string) => void;
-  onUpdateModules: (next: ModuleSpec[]) => Promise<void>;
+  onUpdateModules: (next: ModuleSpec[]) => Promise<boolean>;
   onRegenerateModule: (moduleId: string) => void;
   onAuditMissing: (missing: DetectedDomModule[]) => void;
   onJumpToAnnotations?: () => void;
@@ -44,6 +48,10 @@ function isDomMatchedBySpec(dom: DetectedDomModule, spec: ModuleSpec): boolean {
 
 export function ModuleSpecPanel({
   modules,
+  editingDraft,
+  draftDirty,
+  setEditingDraft,
+  autoPreview,
   detectedModules,
   annotations = [],
   generating,
@@ -55,8 +63,8 @@ export function ModuleSpecPanel({
   onAuditMissing,
   onJumpToAnnotations,
 }: ModuleSpecPanelProps) {
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [editingDraft, setEditingDraft] = useState<ModuleSpec | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(editingDraft?.id ?? null);
+  const [editError, setEditError] = useState('');
   const [savingId, setSavingId] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [newName, setNewName] = useState('');
@@ -89,17 +97,34 @@ export function ModuleSpecPanel({
   }, [annotations]);
 
   const handleStartEdit = (spec: ModuleSpec) => {
+    if (savingId) return;
+    if (draftDirty && editingDraft?.id !== spec.id &&
+        !window.confirm('切换编辑对象会丢弃当前模块的未保存修改，确定继续吗？')) return;
     setExpandedId(spec.id);
+    if (editingDraft?.id === spec.id) return;
+    setEditError('');
     setEditingDraft({ ...spec });
   };
 
   const handleSaveEdit = async () => {
     if (!editingDraft) return;
+    const selector = editingDraft.selector?.trim() ?? '';
+    try {
+      document.createDocumentFragment().querySelector(selector);
+    } catch {
+      setEditError('请填写有效的 CSS 选择器。');
+      return;
+    }
+    if (modules.filter((m) => m.id === editingDraft.id).length !== 1) {
+      setEditError('模块 ID 重复，请先核对模块说明，避免覆盖同名模块。');
+      return;
+    }
+    setEditError('');
     setSavingId(editingDraft.id);
     try {
-      const next = modules.map((m) => (m.id === editingDraft.id ? editingDraft : m));
-      await onUpdateModules(next);
-      setEditingDraft(null);
+      const next = modules.map((m) => (m.id === editingDraft.id ? { ...editingDraft, selector } : m));
+      if (await onUpdateModules(next)) setEditingDraft(null);
+      else setEditError('保存失败，草稿已保留。请核对当前版本。');
     } finally {
       setSavingId(null);
     }
@@ -107,7 +132,7 @@ export function ModuleSpecPanel({
 
   const handleDeleteModule = async (id: string) => {
     const next = modules.filter((m) => m.id !== id);
-    await onUpdateModules(next);
+    if (!(await onUpdateModules(next))) return;
     if (expandedId === id) setExpandedId(null);
     if (editingDraft?.id === id) setEditingDraft(null);
   };
@@ -127,7 +152,7 @@ export function ModuleSpecPanel({
       permissionsAndStates: '待补充角色权限与四态要求',
       dataAndApis: '待补充核心字段与接口',
     };
-    await onUpdateModules([...modules, nextSpec]);
+    if (!(await onUpdateModules([...modules, nextSpec]))) return;
     handleStartEdit(nextSpec);
   };
 
@@ -149,7 +174,7 @@ export function ModuleSpecPanel({
       permissionsAndStates: '待补充角色权限与四态要求',
       dataAndApis: '待补充核心字段与接口',
     };
-    await onUpdateModules([...modules, nextSpec]);
+    if (!(await onUpdateModules([...modules, nextSpec]))) return;
     setNewName('');
     setNewSummary('');
     setShowAddForm(false);
@@ -284,7 +309,7 @@ export function ModuleSpecPanel({
                             type="button"
                             onClick={() => {
                               setExpandedId(isExpanded ? null : spec.id);
-                              if (!isExpanded && !isEditing) {
+                              if (autoPreview && !isExpanded && !isEditing) {
                                 onPreviewModule(spec.selector);
                               }
                             }}
@@ -369,7 +394,7 @@ export function ModuleSpecPanel({
                       {isExpanded && (
                         <div className="border-t border-slate-800/90 p-3 text-[11px] space-y-2.5">
                           {isEditing && editingDraft ? (
-                            <>
+                            <fieldset disabled={savingId === spec.id} className="min-w-0 space-y-2.5">
                               <div>
                                 <label className="block font-semibold text-slate-300">模块名称</label>
                                 <input
@@ -379,6 +404,18 @@ export function ModuleSpecPanel({
                                   className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-100 outline-none focus:border-indigo-500"
                                 />
                               </div>
+                              <label className="block font-semibold text-slate-300">
+                                区域选择器
+                                <input
+                                  type="text"
+                                  value={editingDraft.selector ?? ''}
+                                  onChange={(event) => {
+                                    setEditError('');
+                                    setEditingDraft({ ...editingDraft, selector: event.target.value });
+                                  }}
+                                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 font-mono text-xs font-normal text-slate-100 outline-none focus:border-indigo-500"
+                                />
+                              </label>
                               <div>
                                 <label className="block font-semibold text-slate-300">1. 职责与入口</label>
                                 <textarea
@@ -417,6 +454,7 @@ export function ModuleSpecPanel({
                                   className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs text-slate-100 outline-none focus:border-indigo-500"
                                 />
                               </div>
+                              {editError && <p role="alert" className="text-amber-300">{editError}</p>}
                               <div className="flex justify-end gap-2 pt-1">
                                 <button
                                   type="button"
@@ -435,7 +473,7 @@ export function ModuleSpecPanel({
                                   保存说明
                                 </button>
                               </div>
-                            </>
+                            </fieldset>
                           ) : (
                             <div className="space-y-2 text-slate-300">
                               <div>

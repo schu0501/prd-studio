@@ -10,6 +10,7 @@ import { HandoffReview, type HandoffReviewState } from './HandoffReview';
 interface ExportAgentViewProps {
   project: PrdProject;
   prdDirty: boolean;
+  dirtyModuleId: string | null;
   llmConfig: LlmConfig;
   review: HandoffReviewState | null;
   onReview: (review: HandoffReviewState | null) => void;
@@ -27,15 +28,17 @@ function downloadFile(filename: string, content: string, mimeType: string) {
   URL.revokeObjectURL(url);
 }
 
-export function ExportAgentView({ project, prdDirty, llmConfig, review, onReview, onSettings, onNavigate }: ExportAgentViewProps) {
+export function ExportAgentView({
+  project, prdDirty, dirtyModuleId, llmConfig, review, onReview, onSettings, onNavigate,
+}: ExportAgentViewProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [openingFolder, setOpeningFolder] = useState(false);
   const [folderMsg, setFolderMsg] = useState<string | null>(null);
   const [copyError, setCopyError] = useState(false);
   const localChecks = useMemo(() => {
     const root = new DOMParser().parseFromString(project.prototypeHtml, 'text/html');
-    return inspectHandoff(project, prdDirty, root);
-  }, [project, prdDirty]);
+    return inspectHandoff(project, prdDirty, root, dirtyModuleId);
+  }, [project, prdDirty, dirtyModuleId]);
   const { check, refresh } = useFileCheck(project);
   const checks = [...localChecks, check];
   const questions = check.stale ? [] : review?.selected.map((index) => review.findings[index].question) ?? [];
@@ -166,7 +169,7 @@ export function ExportAgentView({ project, prdDirty, llmConfig, review, onReview
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
             >
               <Download className="h-3.5 w-3.5" />
-              {prdDirty ? '下载已保存的 PRD.md' : '下载 PRD.md'}
+              {prdDirty || dirtyModuleId ? '下载已保存的 PRD.md' : '下载 PRD.md'}
             </button>
             <button
               type="button"
