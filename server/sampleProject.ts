@@ -108,25 +108,25 @@ export function createSampleProject(): PrdProject {
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-[#F8FAFC] text-slate-900 min-h-screen antialiased selection:bg-indigo-100 selection:text-indigo-900">
-  <div class="max-w-6xl mx-auto px-6 py-6 space-y-5">
+  <div class="max-w-6xl mx-auto p-3 space-y-3 sm:p-6 sm:space-y-5">
     <!-- M1: 顶部品牌栏与环境切换 -->
     <header data-prd-module="M1" data-prd-module-name="顶部网关状态与环境切换" data-prd-module-category="main" class="flex flex-wrap items-center justify-between gap-4 bg-white border border-slate-200/90 rounded-2xl px-6 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-      <div class="flex items-center gap-3.5">
-        <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white font-bold text-sm shadow-sm shadow-indigo-500/25">
+      <div class="flex min-w-0 items-start gap-3 sm:items-center">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white font-bold text-sm shadow-sm shadow-indigo-500/25">
           AO
         </div>
         <div>
-          <div class="flex items-center gap-2.5">
+          <div class="flex flex-wrap items-center gap-1.5 sm:gap-2.5">
             <h1 class="text-base font-bold tracking-tight text-slate-900">AgentOps Gateway</h1>
             <span class="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
               <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
               SLA 99.98%
             </span>
-            <span class="rounded-full bg-indigo-50 border border-indigo-200/80 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700">
+            <span class="hidden sm:inline rounded-full bg-indigo-50 border border-indigo-200/80 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700">
               AI 路由与成本示例
             </span>
           </div>
-          <p class="text-xs text-slate-500 mt-0.5">多模型统一网关 · 支持真实路由启停、筛选、Tab 切换与预算弹窗 · 开启顶部「标注模式」即可对任意组件打图钉</p>
+          <p class="mt-1 text-xs text-slate-500">本地模拟数据 · 路由启停与预算调整仅在预览中生效</p>
         </div>
       </div>
 

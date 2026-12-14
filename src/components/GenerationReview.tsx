@@ -14,6 +14,7 @@ interface Props {
 export function GenerationReview({ project, candidate, onRepair, onAccept, onDiscard }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [tab, setTab] = useState('原型');
+  const [mobileSide, setMobileSide] = useState(1);
   const [checked, setChecked] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [repairing, setRepairing] = useState<AbortController | null>(null);
@@ -60,16 +61,21 @@ export function GenerationReview({ project, candidate, onRepair, onAccept, onDis
   const sets = lines.map((list) => new Set(list));
   return (
     <dialog ref={dialog} aria-label="验收 AI 修改" onCancel={(event) => event.preventDefault()}
-      className="m-auto h-[94dvh] max-h-none w-[96vw] max-w-none rounded-2xl border border-slate-700 bg-slate-900 text-sm text-slate-100 shadow-2xl backdrop:bg-black/70">
-      <div className="flex h-full flex-col gap-3 overflow-auto p-4">
-        <header className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-bold">验收 AI 修改 · {project.name}</h2>
-          <div className="flex gap-1 rounded-lg bg-slate-950 p-1">
+      className="m-auto h-[94dvh] max-h-none w-[96vw] max-w-none flex-col rounded-2xl border border-slate-700 bg-slate-900 text-sm text-slate-100 shadow-2xl open:flex backdrop:bg-black/70">
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3 md:gap-3 md:p-4">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+          <h2 className="w-full truncate font-bold md:w-auto md:text-base">验收 AI 修改 · {project.name}</h2>
+          <div className="flex gap-1 rounded-lg bg-slate-950 p-1 text-xs md:text-sm">
             {['原型', 'PRD', '模块说明'].map((name) => (
               <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}
-                className="rounded-md px-4 py-1.5 text-slate-300 aria-pressed:bg-indigo-600 aria-pressed:text-white">{name}</button>
+                className="rounded-md px-2 py-1.5 text-slate-300 aria-pressed:bg-indigo-600 aria-pressed:text-white md:px-4">{name}</button>
             ))}
           </div>
+          <select aria-label="对照版本" value={mobileSide} onChange={e => setMobileSide(Number(e.target.value))}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-indigo-200 md:hidden">
+            <option value={1}>候选 v{snapshot.version}</option>
+            <option value={0}>当前 v{project.currentVersion}</option>
+          </select>
         </header>
         <p className="max-h-16 shrink-0 overflow-auto whitespace-pre-wrap text-slate-300">{snapshot.summary}</p>
         {candidate.plan && (
@@ -78,7 +84,7 @@ export function GenerationReview({ project, candidate, onRepair, onAccept, onDis
             <p className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap wrap-anywhere leading-5">{candidate.plan}</p>
           </details>
         )}
-        {patchWarning && <p role="alert" className="rounded-lg bg-amber-950 p-2 text-amber-200">{patchWarning}。请仅勾选已落实的标注。</p>}
+        {patchWarning && <p role="alert" className="max-h-24 shrink-0 overflow-auto rounded-lg bg-amber-950 p-2 text-xs leading-5 text-amber-200">{patchWarning}。请仅勾选已落实的标注。</p>}
         <PrototypeChecks audit={audit} disabled={saving || !!repairing} />
         {audit.failures.length > 0 && !candidate.repaired && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
@@ -90,12 +96,12 @@ export function GenerationReview({ project, candidate, onRepair, onAccept, onDis
           </div>
         )}
         {tab !== '原型' && <p className="text-xs text-slate-400">{text[0] === text[1] ? '内容未变化' : '红色和绿色分别标出仅在当前版本和候选版本出现的文本行。'}</p>}
-        <div className="grid min-h-72 flex-1 grid-rows-2 gap-3 md:grid-cols-2 md:grid-rows-1">
+        <div className="grid min-h-72 flex-1 grid-cols-1 grid-rows-1 gap-3 md:grid-cols-2">
           {[project, snapshot].map((version, i) => {
             const label = i ? '候选 v' + snapshot.version : '当前 v' + project.currentVersion;
             return (
-              <section key={label} className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
-                <h3 className={'px-3 py-2 text-xs font-semibold ' + (i ? 'bg-indigo-950 text-indigo-200' : 'bg-slate-800')}>{label}</h3>
+              <section key={label} className={`${mobileSide === i ? 'flex' : 'hidden md:flex'} min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-slate-700 bg-slate-950`}>
+                <h3 className={'hidden px-3 py-2 text-xs font-semibold md:block ' + (i ? 'bg-indigo-950 text-indigo-200' : 'bg-slate-800')}>{label}</h3>
                 {tab === '原型' ? (
                   <iframe title={label} className="min-h-0 w-full flex-1 bg-white" sandbox="allow-scripts allow-forms allow-modals"
                     srcDoc={ensureLocalTailwindAndBaseCss(version.prototypeHtml)} />
@@ -111,7 +117,7 @@ export function GenerationReview({ project, candidate, onRepair, onAccept, onDis
         </div>
         {targets.length > 0 && (
           <fieldset className="max-h-32 shrink-0 overflow-auto">
-            <legend className="text-xs text-slate-400">已验收 {checked.length} / {targets.length} · 未勾选的标注将保留为待处理</legend>
+            <legend className="text-xs text-slate-400">已验收 {checked.length} / {targets.length} · 保存后仍有 {project.annotations.filter(a => a.status === 'open' && !checked.includes(a.id)).length} 条待处理</legend>
             {targets.map((item) => (
               <label key={item.id} className="flex cursor-pointer items-center gap-2 py-1">
                 <input type="checkbox" disabled={saving || !!repairing} checked={checked.includes(item.id)} onChange={(event) =>
@@ -121,17 +127,17 @@ export function GenerationReview({ project, candidate, onRepair, onAccept, onDis
             ))}
           </fieldset>
         )}
-        {error && <p role="alert" className="text-rose-300">{error}</p>}
-        <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-800 pt-3">
-          <span className="mr-auto text-xs text-slate-400">
+      </div>
+      <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-700 p-3 md:gap-3 md:px-4">
+          {error && <p role="alert" className="w-full text-rose-300">{error}</p>}
+          <span className="mr-auto w-full text-xs text-slate-400 md:w-auto">
             {usage && <>本次消耗 {usage.totalTokens} Token · </>}{snapshot.contextSliced && '模块切片 · '}放弃不会退还模型用量
           </span>
           <button disabled={saving} className="rounded-lg border border-slate-600 px-4 py-2 hover:bg-slate-800" onClick={onDiscard}>放弃修改</button>
           <button disabled={saving || !!repairing || audit.running} className="rounded-lg bg-indigo-600 px-4 py-2 font-semibold hover:bg-indigo-500 disabled:opacity-50" onClick={accept}>
             {saving ? '保存中…' : '接受并保存 v' + snapshot.version}
           </button>
-        </footer>
-      </div>
+      </footer>
     </dialog>
   );
 }

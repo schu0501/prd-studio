@@ -63,7 +63,7 @@ export function WorkspaceHeader({
 
   return (
     <header className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-800 bg-slate-900 px-2 py-2.5 sm:px-3.5">
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 sm:gap-2">
         <button
           type="button"
           title={leftOpen ? '收起左侧项目栏' : '展开左侧项目栏'}
@@ -113,18 +113,20 @@ export function WorkspaceHeader({
         </div>
 
         {activeProject && (
-          <div className="relative hidden items-center gap-2 sm:flex">
+          <div className="relative flex items-center gap-2" onKeyDown={event => { if (event.key === 'Escape') setHistoryOpen(false); }}>
             <button
               type="button"
               onClick={() => setHistoryOpen((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+              title="版本快照历史"
+              aria-expanded={historyOpen}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-950 px-1.5 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 sm:gap-1.5 sm:px-2.5 sm:py-1"
             >
               <History className="h-3.5 w-3.5 text-slate-400" />
-              <span>
+              <span className="hidden whitespace-nowrap min-[380px]:inline">
                 v{previewVersion ?? activeProject.currentVersion}{' '}
-                {(previewVersion ?? activeProject.currentVersion) === activeProject.currentVersion ? '(当前)' : '(历史)'}
+                <span className="hidden sm:inline">{previewVersion === null ? '(当前)' : '(历史)'}</span>
               </span>
-              <ChevronDown className="h-3 w-3 text-slate-500" />
+              <ChevronDown className="hidden h-3 w-3 text-slate-500 sm:block" />
             </button>
 
             {activeProject.totalTokenUsage && activeProject.totalTokenUsage.totalTokens > 0 && (
@@ -139,7 +141,7 @@ export function WorkspaceHeader({
             {historyOpen && (
               <>
                 <div className="fixed inset-0 z-30" onClick={() => setHistoryOpen(false)} />
-                <div className="absolute left-0 top-full z-40 mt-2 w-80 overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-2xl">
+                <div className="fixed inset-x-3 top-12 z-40 mt-2 overflow-hidden rounded-xl border border-slate-800 bg-slate-900 shadow-2xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:w-80">
                   <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2 text-[11px] font-semibold text-slate-300">
                     <span>版本快照历史 ({activeProject.versions.length})</span>
                     <span className="text-slate-500">当前 v{activeProject.currentVersion}</span>
@@ -234,6 +236,7 @@ export function WorkspaceHeader({
             <button
               type="button"
               title={showPins ? '隐藏画布图钉（方便无遮挡试用交互）' : '显示画布图钉'}
+              hidden={previewVersion !== null}
               onClick={onToggleShowPins}
               className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
                 showPins
@@ -289,6 +292,7 @@ export function WorkspaceHeader({
         <button
           type="button"
           title={rightOpen ? '收起右侧标注面板' : '展开右侧标注面板'}
+          hidden={previewVersion !== null}
           onClick={onToggleRight}
           className="rounded-lg border border-slate-800 bg-slate-950 p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
         >

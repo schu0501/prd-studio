@@ -54,6 +54,7 @@ import { formatTokenCount } from './utils/prdExport';
 import { DEFAULT_UI_STYLE_PRESET_ID, UI_STYLE_PRESETS } from './utils/uiStylePresets';
 
 type RightPanelTab = 'annotations' | 'modules';
+type CanvasFocus = { type: 'PREVIEW_MODULE'; selector: string } | { type: 'FOCUS_PIN'; pin: AnnotationItem };
 
 const VIEWPORT_WIDTH: Record<ViewportSize, string> = {
   desktop: 'w-full',
@@ -81,10 +82,10 @@ export default function App() {
   const [compact, setCompact] = useState(() => window.matchMedia('(width < 64rem)').matches);
   const [drawer, setDrawer] = useState<'left' | 'right' | null>(null);
   const showLeft = compact ? drawer === 'left' : leftOpen;
-  const showRight = compact ? drawer === 'right' : rightOpen;
   const [rightTab, setRightTab] = useState<RightPanelTab>('annotations');
   const [showStyleConfig, setShowStyleConfig] = useState(false);
   const [previewVersion, setPreviewVersion] = useState<number | null>(null);
+  const showRight = previewVersion === null && (compact ? drawer === 'right' : rightOpen);
   const [handoffReview, setHandoffReview] = useState<HandoffReviewState | null>(null);
   const [detectedModules, setDetectedModules] = useState<DetectedDomModule[]>([]);
   const [auditingModules, setAuditingModules] = useState(false);
@@ -117,7 +118,8 @@ export default function App() {
   const [selectedAnnotationId, setSelectedAnnotationId] = useState<string | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const pendingPreviewSelectorRef = useRef<string | null>(null);
+  const pendingFocus = useRef<CanvasFocus | null>(null);
+  const selectedCard = useRef<HTMLDivElement>(null);
   const generateAbortRef = useRef<AbortController | null>(null);
   const llmReady = isLlmReady(llmConfig);
 
@@ -227,6 +229,7 @@ export default function App() {
   ]);
 
   useEffect(() => {
+    pendingFocus.current = null;
     setPlanFirst(false);
     setSyncPrdOnPatch(true);
     setAnnotateMode(false);
@@ -259,7 +262,7 @@ export default function App() {
     win.postMessage(
       {
         type: 'RENDER_PINS',
-        pins: showPins ? serializePinsForIframe(activeProject.annotations) : [],
+        pins: showPins && previewVersion === null ? serializePinsForIframe(activeProject.annotations) : [],
         subtle: !annotateMode,
       },
       '*'
@@ -278,24 +281,29 @@ export default function App() {
       if (msg.type === 'IFRAME_READY') {
         syncIframeState();
         iframeRef.current?.contentWindow?.postMessage({ type: 'SCAN_MODULES' }, '*');
-        const pendingSel = pendingPreviewSelectorRef.current;
-        if (pendingSel) {
-          pendingPreviewSelectorRef.current = null;
-          iframeRef.current?.contentWindow?.postMessage({ type: 'PREVIEW_MODULE', selector: pendingSel }, '*');
+        if (pendingFocus.current) {
+          iframeRef.current?.contentWindow?.postMessage(pendingFocus.current, '*');
+          pendingFocus.current = null;
         }
+      } else if (previewVersion !== null) {
+        return;
       } else if (msg.type === 'ELEMENT_PICKED' && msg.payload) {
         setPickedElement(msg.payload as PickedElementPayload);
       } else if (msg.type === 'PIN_CLICKED' && msg.payload) {
         const { id } = msg.payload as { id: string };
+        if (!activeProject?.annotations.some(item => item.id === id)) return;
+        if (compact) setDrawer('right');
+        else setRightOpen(true);
         setRightTab('annotations');
         setSelectedAnnotationId(id);
+        requestAnimationFrame(() => selectedCard.current?.scrollIntoView({ block: 'nearest' }));
       } else if (msg.type === 'MODULES_SCANNED' && Array.isArray(msg.payload)) {
         setDetectedModules(msg.payload as DetectedDomModule[]);
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [syncIframeState]);
+  }, [syncIframeState, activeProject, compact, previewVersion]);
 
   const persistProjectPatch = async (
     changes: Pick<Partial<PrdProject>, 'annotations' | 'modules' | 'prototypeHtml' | 'prdMarkdown'>,
@@ -373,7 +381,7 @@ export default function App() {
       return;
     }
 
-    if (hasDraft || savingPrd || loadingProject || previewVersion !== null) {
+    if (hasDraft || savingPrd || loadingProject || (previewVersion !== null && activeProject?.id === base.id)) {
       showToast('info', '请先保存 PRD 和模块说明并返回当前版本，再开始生成。');
       return;
     }
@@ -600,6 +608,7 @@ export default function App() {
     if (hasDraft || generating) return showToast('info', '请先保存草稿或结束生成。');
     const snap = activeProject.versions.find((v) => v.version === version);
     if (!snap) return;
+    if (!window.confirm(`用 v${version} 的快照覆盖当前工作区的原型、PRD 和模块说明？当前版本号和标注状态将保留。`)) return;
     try {
       await persistProjectPatch({
         prdMarkdown: snap.prdMarkdown,
@@ -631,13 +640,13 @@ export default function App() {
     }
   };
 
-  const handlePreviewModule = (selector: string) => {
+  const focusCanvas = (action: CanvasFocus) => {
     setDrawer(null);
     if (mainTab === 'prototype' && iframeRef.current?.contentWindow) {
-      iframeRef.current.contentWindow.postMessage({ type: 'PREVIEW_MODULE', selector }, '*');
+      iframeRef.current.contentWindow.postMessage(action, '*');
       return;
     }
-    pendingPreviewSelectorRef.current = selector;
+    pendingFocus.current = action;
     setMainTab('prototype');
   };
 
@@ -818,8 +827,15 @@ export default function App() {
           viewport={viewport}
           onToggleLeft={() => compact ? setDrawer('left') : setLeftOpen((prev) => !prev)}
           onToggleRight={() => compact ? setDrawer('right') : setRightOpen((prev) => !prev)}
-          onChangeMainTab={setMainTab}
-          onChangePreviewVersion={setPreviewVersion}
+          onChangeMainTab={tab => {
+            if (tab !== 'prototype') setPreviewVersion(null);
+            setMainTab(tab);
+          }}
+          onChangePreviewVersion={version => {
+            setPreviewVersion(version);
+            setAnnotateMode(false);
+            setBanner(null);
+          }}
           onRestoreVersion={handleRestoreVersion}
           onToggleShowPins={() => setShowPins((prev) => !prev)}
           onToggleAnnotateMode={() => {
@@ -853,8 +869,8 @@ export default function App() {
         {/* 历史版本预览提示 */}
         {previewVersion !== null && activeProject && (
           <div className="flex items-center justify-between border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200">
-            <span>正在预览历史快照 v{previewVersion}（历史视图下不可直接标注）。</span>
-            <div className="flex items-center gap-2">
+            <span>只读预览 v{previewVersion} · 文档与导出使用当前 v{activeProject.currentVersion}</span>
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
                 onClick={() => handleRestoreVersion(previewVersion)}
@@ -1115,7 +1131,7 @@ export default function App() {
                 generating={generating}
                 auditing={auditingModules}
                 onRescanDom={() => iframeRef.current?.contentWindow?.postMessage({ type: 'SCAN_MODULES' }, '*')}
-                onPreviewModule={handlePreviewModule}
+                onPreviewModule={selector => focusCanvas({ type: 'PREVIEW_MODULE', selector })}
                 onUpdateModules={handleUpdateModules}
                 onRegenerateModule={(moduleId) =>
                   activeProject && handleRunGenerate(activeProject, 'patch', '', undefined, undefined, moduleId)
@@ -1142,11 +1158,11 @@ export default function App() {
                   return (
                     <div
                       key={ann.id}
+                      ref={isSelected ? selectedCard : null}
+                      aria-current={isSelected ? 'true' : undefined}
                       onClick={() => {
                         setSelectedAnnotationId(ann.id);
-                        setDrawer(null);
-                        setMainTab('prototype');
-                        iframeRef.current?.contentWindow?.postMessage({ type: 'FOCUS_PIN', pin: ann }, '*');
+                        focusCanvas({ type: 'FOCUS_PIN', pin: ann });
                       }}
                       className={`cursor-pointer rounded-xl border p-3 transition ${
                         isSelected
