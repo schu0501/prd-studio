@@ -60,13 +60,10 @@ async function ensureSeedProject(): Promise<void> {
     return;
   }
 
-  // 若旧版示例尚未被用户迭代修改（仍为 v1 且包含旧亮色背景或缺少 modules），平滑升级为带模块说明的暗黑示例
+  // 若旧版预置示例尚未被用户迭代修改（仍为 v1 且缺少 modules），平滑刷新示例定义
   try {
-    const sample = await readProjectFromDisk('sample-risk-console');
-    if (
-      sample.currentVersion === 1 &&
-      (sample.prototypeHtml.includes('bg-slate-50 text-slate-900') || !sample.modules?.length)
-    ) {
+    const sample = await readProjectFromDisk('sample-agentops-console');
+    if (sample.currentVersion === 1 && !sample.modules?.length) {
       await persistProject(createSampleProject());
     }
   } catch {

@@ -6,6 +6,9 @@ Turn a one-line idea into an interactive HTML prototype and structured `PRD.md`,
 
 [简体中文文档](./README_CN.md) · [Quick Start](#quick-start-30-seconds) · [Why PRD Studio](#why-prd-studio) · [Architecture](#how-it-works)
 
+![PRD Studio — Interactive Prototype Canvas & Pin-to-Patch Annotations](./docs/screenshots/workspace-pin-annotations.png)
+*Canvas pin-to-patch workflow on the built-in **AgentOps Gateway** demo: drop numbered pins directly onto UI elements and regenerate only the affected modules.*
+
 ---
 
 ## Why PRD Studio?
@@ -35,6 +38,9 @@ flowchart LR
 
 ### Core Engineering Highlights
 
+![PRD Studio — Module-Split PRD Specs & Interactive Sub-Views](./docs/screenshots/workspace-module-specs.png)
+*Module-linked PRD panel (`M1`–`M5`) synced side-by-side with live interactive tabs and modal overlays.*
+
 - **Canvas Pin-to-Patch**: Toggle annotation mode to hover and pin any DOM element inside the live iframe prototype, complete with module linking, issue type, and priority.
 - **Token-Saving Module Slicer (`server/htmlSlicer.ts`)**: When pending pins touch 1–3 modules (`data-prd-module`), PRD Studio extracts only those module subtrees and the inline script block instead of shipping the entire HTML document—and can skip full PRD rewrites during pure UI tweaks while displaying real-time token usage.
 - **Local-First, Zero Vendor Lock-In**: Projects are atomically persisted to plain local files (`workspace/<project-id>/`) with full version snapshots and rollback. Model configs and keys stay on your machine (`.llm-config.json` is gitignored).
@@ -55,7 +61,7 @@ npm run dev
 
 Open `http://127.0.0.1:5178` in your browser.
 
-> **Try Without an API Key First**: When `workspace/` is empty on first launch, PRD Studio automatically initializes a built-in static sample (**Risk Control Console**). You can immediately explore interactive preview, canvas pin annotations, module-linked PRD editing, version history, and Agent handoff export **without configuring any API key**. Configure a cloud model key (or local Ollama) whenever you are ready to generate new prototypes or run AI pin-based patches.
+> **Try Without an API Key First**: When `workspace/` is empty on first launch, PRD Studio automatically initializes a built-in static sample (**AgentOps Gateway — AI Model Routing & Cost Console**). You can immediately explore interactive preview, canvas pin annotations, module-linked PRD editing, version history, and Agent handoff export **without configuring any API key**. Configure a cloud model key (or local Ollama) whenever you are ready to generate new prototypes or run AI pin-based patches.
 
 ### Windows One-Click Desktop Launcher (Optional)
 
