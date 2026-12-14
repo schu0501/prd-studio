@@ -93,19 +93,9 @@ export function extractModuleHtmlSlice(fullHtml: string, moduleId: string): stri
   return null;
 }
 
-export function extractInlineScriptBlock(fullHtml: string, maxChars = 10000): string | null {
-  const scriptRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
-  let lastInline: string | null = null;
-  let match: RegExpExecArray | null;
-
-  while ((match = scriptRe.exec(fullHtml)) !== null) {
-    const attrs = match[1] || '';
-    if (/\bsrc\s*=/i.test(attrs)) continue;
-    lastInline = match[0];
-  }
-
-  if (!lastInline || lastInline.length > maxChars) return null;
-  return lastInline;
+export function inlineScripts(html: string) {
+  return Array.from(html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi))
+    .filter(([, attrs]) => !/\ssrc\s*=/i.test(attrs));
 }
 
 export function buildSlicedHtmlContext(
@@ -132,9 +122,8 @@ export function buildSlicedHtmlContext(
   );
 
   if (includeScript) {
-    const scriptBlock = extractInlineScriptBlock(fullHtml);
-    if (scriptBlock) {
-      parts.push(`<!-- 页面交互脚本参考（与 prototype.html 原文逐字一致） -->\n${scriptBlock}`);
+    for (const [script] of inlineScripts(fullHtml)) {
+      if (!slices.some(item => item.html.includes(script))) parts.push(script);
     }
   }
 

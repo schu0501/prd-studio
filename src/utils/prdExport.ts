@@ -5,8 +5,14 @@ const CDN_TAILWIND_RE =
 
 const HIDDEN_GUARD_STYLE = '<style>.hidden{display:none!important;}</style>';
 
+export function withProjectVersion(markdown: string, version: number): string {
+  // 仅同步工作台模板的版本行，保留业务版本号和其他正文。
+  return markdown.replace(/^- \*\*当前版本\*\*：v\d+(?:（初始化）|（预置可交互示例）)?(?=\r?$)/m,
+    line => line.startsWith(`- **当前版本**：v${version}（`) ? line : `- **当前版本**：v${version}`);
+}
+
 export function buildFullPrdMarkdown(project: PrdProject): string {
-  const sections: string[] = [project.prdMarkdown.trimEnd()];
+  const sections: string[] = [withProjectVersion(project.prdMarkdown, project.currentVersion).trimEnd()];
 
   const modules = project.modules ?? [];
   if (modules.length > 0) {

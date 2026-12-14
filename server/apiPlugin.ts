@@ -7,7 +7,7 @@ import { acceptCandidate, RevisionConflict } from './review.ts';
 import type { GenerationCandidate, DetectedDomModule, LlmConfig, PrdProject, PrdProjectSummary, TargetPlatformId } from '../src/types.ts';
 import { DEFAULT_TARGET_PLATFORM_ID, formatPlatformSpec } from '../src/utils/platformPresets.ts';
 import { checkHandoffFiles, handoffFiles } from './handoffFiles.ts';
-import { buildFullPrdMarkdown } from '../src/utils/prdExport.ts';
+import { buildFullPrdMarkdown, withProjectVersion } from '../src/utils/prdExport.ts';
 import { DEFAULT_UI_STYLE_PRESET_ID, formatUiStyleSpec } from '../src/utils/uiStylePresets.ts';
 import {
   auditMissingModulesWithLlm,
@@ -442,7 +442,7 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
                 createdAt: now,
                 summary: generated.summary,
                 promptUsed: body.extraInstruction?.trim() || defaultPromptUsed,
-                prdMarkdown: generated.prdMarkdown,
+                prdMarkdown: syncPrd ? withProjectVersion(generated.prdMarkdown, nextVersion) : generated.prdMarkdown,
                 prototypeHtml: generated.prototypeHtml,
                 modules: generated.modules ?? project.modules,
                 tokenUsage: generated.tokenUsage,

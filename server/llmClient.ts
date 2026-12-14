@@ -3,11 +3,12 @@ import type {
   DetectedDomModule,
   HandoffFinding,
   LlmConfig,
-  ModuleCategory,
   ModuleSpec,
   TokenUsage,
 } from '../src/types';
-import { buildSlicedHtmlContext } from './htmlSlicer.ts';
+import { Script } from 'node:vm';
+import { buildSlicedHtmlContext, inlineScripts } from './htmlSlicer.ts';
+import { createStarterPrdMarkdown } from './sampleProject.ts';
 import { assertSafeHttpUrl } from './workspaceStore.ts';
 
 export type GenerateMode = 'generate' | 'regenerate' | 'patch';
@@ -55,6 +56,12 @@ export function mergeTokenUsage(a?: TokenUsage, b?: TokenUsage): TokenUsage | un
   };
 }
 
+const exampleModule: ModuleSpec = {
+  id: 'M1', name: '模块名称', category: 'main', selector: '[data-prd-module="M1"]',
+  summary: '模块职责、入口与关联需求编号', interactions: '触发条件、操作、校验、联动与验收编号',
+  permissionsAndStates: '权限差异、正常/空/加载/错误状态和恢复方式', dataAndApis: '字段、单位、接口草案和异常响应',
+};
+
 const SYSTEM_PROMPT = `你是一位资深的跨端产品架构师与全端交互设计师（覆盖 Web、移动端 App、微信小程序及 Windows/macOS 桌面端）。
 你的任务是根据用户描述（以及目标平台规范、UI 视觉风格与页面标注列表），输出两部分产物：
 1. 一份结构化、可直接交给 AI Coding Agent 做前后端研发的中文 Markdown PRD；
@@ -80,18 +87,7 @@ const SYSTEM_PROMPT = `你是一位资深的跨端产品架构师与全端交互
 这里放完整 Markdown 格式的 PRD 正文（不要用 \`\`\`markdown 包裹）
 </PRD_MD>
 <MODULES_JSON>
-[
-  {
-    "id": "M1",
-    "name": "模块名称",
-    "category": "main",
-    "selector": "[data-prd-module=\"M1\"]",
-    "summary": "模块职责与触发入口",
-    "interactions": "交互逻辑、联动与表单校验规则",
-    "permissionsAndStates": "角色权限差异与四态（正常/空/加载/错误）要求",
-    "dataAndApis": "涉及核心字段与后端接口草案"
-  }
-]
+${JSON.stringify([exampleModule], null, 2)}
 </MODULES_JSON>
 <PROTOTYPE_HTML>
 <!doctype html>
@@ -101,7 +97,8 @@ const SYSTEM_PROMPT = `你是一位资深的跨端产品架构师与全端交互
 
 const PATCH_SYSTEM_PROMPT = `你是一位资深的跨端产品架构师与前端精准重构工程师。
 当前任务是对已有单文件 HTML 原型与 Markdown PRD 进行【最小化局部补丁修改】，**严禁重写整个文件**，只修改本次指定模块、标注或局部指令涉及的片段，未提及的样式、布局、脚本和假数据必须原封不动保留。
-如新增了界面元素、弹窗或 Tab，请顺便为新模块挂上 data-prd-module="M..."、data-prd-module-name 与 data-prd-module-category，并同步输出更新后的完整 <MODULES_JSON>（若模块结构无变化可省略 <MODULES_JSON>）。
+模块 ID 必须稳定。新增模块时标明 data-prd-module、data-prd-module-name 与 data-prd-module-category。同步 PRD 时仅输出本次变更或新增的模块说明，未改动时省略。格式示例：
+<MODULES_JSON>${JSON.stringify([exampleModule])}</MODULES_JSON>
 
 【局部补丁输出格式硬性要求（必须严格遵守）】
 必须按如下 XML 标签块输出，不要输出任何标签外的多余说明：
@@ -135,11 +132,28 @@ function formatAnnotationsForPrompt(annotations: AnnotationItem[]): string {
     .join('\n');
 }
 
+function moduleContext(modules?: ModuleSpec[]) {
+  if (!modules?.length) return '';
+  return `【已保存的模块规则】保留原有 ID、选择器和业务约束。除本次明确变更外不得删改，冲突处列为待确认。\n${JSON.stringify(modules)}`;
+}
+
+function patchScope(input: GenerateWithLlmInput) {
+  if (input.targetModule) return [input.targetModule.id];
+  if (input.extraInstruction?.trim() || input.openAnnotations.some(a => !a.moduleId)) return [];
+  return [...new Set(input.openAnnotations.map(a => a.moduleId!))];
+}
+
 function buildUserPrompt(input: GenerateWithLlmInput): string {
+  const existingPrd = input.currentPrdMarkdown && input.currentPrdMarkdown !== createStarterPrdMarkdown(input.projectName, input.initialPrompt)
+    ? `【当前 PRD 文档】\n${input.currentPrdMarkdown}` : '';
+  const rules = moduleContext(input.currentModules);
   if (input.mode === 'generate') {
     return [
       `请为项目「${input.projectName}」生成初版可交互原型与结构化 PRD。`,
       `【核心需求描述】\n${input.initialPrompt || '未填写详细描述，请按项目名称构建一个合理的业务原型。'}`,
+      existingPrd,
+      rules,
+      input.openAnnotations.length ? formatAnnotationsForPrompt(input.openAnnotations) : '',
       input.platformSpec?.trim() ? `【目标运行平台与交互规范】\n${input.platformSpec.trim()}` : '',
       input.uiStyleSpec?.trim() ? `【指定 UI 视觉风格】\n${input.uiStyleSpec.trim()}` : '',
       input.extraInstruction?.trim() ? `【补充指令】\n${input.extraInstruction.trim()}` : '',
@@ -152,6 +166,7 @@ function buildUserPrompt(input: GenerateWithLlmInput): string {
 
   return [
     `请基于现有版本迭代项目「${input.projectName}」的交互原型与 PRD。`,
+    input.initialPrompt ? `【初始需求背景，以本次明确修改为准】\n${input.initialPrompt}` : '',
     input.platformSpec?.trim()
       ? `【目标运行平台与交互规范（若平台与当前原型不同，请按目标端布局重构并更新 PRD）】\n${input.platformSpec.trim()}`
       : '',
@@ -160,7 +175,8 @@ function buildUserPrompt(input: GenerateWithLlmInput): string {
       : '',
     `【本次必须落实的画布标注】\n${annotationsText}`,
     input.extraInstruction?.trim() ? `【额外补充指令】\n${input.extraInstruction.trim()}` : '',
-    `【当前 PRD 文档】\n${input.currentPrdMarkdown}`,
+    existingPrd,
+    rules,
     `【当前原型 HTML（请在保留未提及部分结构与交互的基础上精准修改）】\n${input.currentPrototypeHtml}`,
   ]
     .filter(Boolean)
@@ -176,15 +192,9 @@ export function buildPatchUserPrompt(
   const sliced = options?.sliced ?? false;
   const htmlBody = options?.htmlContext ?? input.currentPrototypeHtml;
 
-  const targetModuleBlock = input.targetModule
-    ? `【本次重点重绘的目标模块（请严格落实该模块的 4 项最新规则）】
-- 模块 ID：${input.targetModule.id}（${input.targetModule.name} / ${input.targetModule.category}）
-- 选择器：\`${input.targetModule.selector}\`
-- 职责与入口：${input.targetModule.summary}
-- 交互与校验规则：${input.targetModule.interactions}
-- 权限与四态兜底：${input.targetModule.permissionsAndStates}
-- 数据字段与接口：${input.targetModule.dataAndApis}`
-    : '';
+  const scope = patchScope(input);
+  const rules = input.targetModule ? [input.targetModule]
+    : input.currentModules?.filter(m => !scope.length || scope.includes(m.id));
 
   const prdBlock = syncPrd
     ? `【当前 PRD 文档】\n${input.currentPrdMarkdown}`
@@ -198,7 +208,8 @@ export function buildPatchUserPrompt(
     `请对项目「${input.projectName}」执行【精准局部补丁修改】，只改需要变动的局部代码，保留其余所有代码不变。`,
     input.platformSpec?.trim() ? `【当前目标运行平台规范（局部新增元素请保持端侧一致）】\n${input.platformSpec.trim()}` : '',
     input.uiStyleSpec?.trim() ? `【当前 UI 视觉风格参考（局部新增元素请保持风格一致）】\n${input.uiStyleSpec.trim()}` : '',
-    targetModuleBlock,
+    input.targetModule ? `【按模块说明重绘】落实 ${input.targetModule.id} 的最新规则。` : '',
+    moduleContext(rules),
     `【本次需要落实的局部标注】\n${annotationsText}`,
     input.extraInstruction?.trim() ? `【局部修改指令】\n${input.extraInstruction.trim()}` : '',
     prdBlock,
@@ -220,34 +231,79 @@ function extractTag(text: string, tagName: string): string | null {
   return match ? stripCodeFence(match[1]) : null;
 }
 
-function normalizeModuleCategory(raw?: string): ModuleCategory {
-  if (raw === 'tab' || raw === 'overlay') return raw;
-  return 'main';
+export function parseModulesJson(rawText: string, existing: ModuleSpec[] = []): ModuleSpec[] | undefined {
+  const block = extractTag(rawText, 'MODULES_JSON');
+  if (!block) return;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(block);
+  } catch {
+    return;
+  }
+  if (!Array.isArray(parsed) || !parsed.length) return;
+  const seen = new Set<string>();
+  const modules: ModuleSpec[] = [];
+  for (const item of parsed) {
+    const id = typeof item?.id === 'string' ? item.id.trim() : '';
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    const previous = existing.find(m => m.id === id);
+    const read = (key: keyof ModuleSpec) =>
+      (typeof item[key] === 'string' ? item[key].trim() : '') || previous?.[key] || '';
+    const name = read('name');
+    const category = read('category') || 'main';
+    if (!name || (category !== 'main' && category !== 'tab' && category !== 'overlay')) return;
+    modules.push({
+      id, name, category,
+      selector: read('selector') || `[data-prd-module="${id}"]`,
+      summary: read('summary'), interactions: read('interactions'),
+      permissionsAndStates: read('permissionsAndStates'), dataAndApis: read('dataAndApis'),
+    });
+  }
+  return modules;
 }
 
-export function parseModulesJson(rawText: string): ModuleSpec[] | undefined {
-  const rawBlock = extractTag(rawText, 'MODULES_JSON');
-  if (!rawBlock) return undefined;
-  try {
-    const cleaned = stripCodeFence(rawBlock);
-    const parsed = JSON.parse(cleaned) as Array<Partial<ModuleSpec>>;
-    if (!Array.isArray(parsed)) return undefined;
-    const valid = parsed
-      .map((item, idx) => ({
-        id: (item.id || `M${idx + 1}`).trim(),
-        name: (item.name || `模块 ${idx + 1}`).trim(),
-        category: normalizeModuleCategory(item.category),
-        selector: (item.selector || `[data-prd-module="${(item.id || `M${idx + 1}`).trim()}"]`).trim(),
-        summary: (item.summary || '').trim(),
-        interactions: (item.interactions || '').trim(),
-        permissionsAndStates: (item.permissionsAndStates || '').trim(),
-        dataAndApis: (item.dataAndApis || '').trim(),
-      }))
-      .filter((m) => m.name);
-    return valid.length > 0 ? valid : undefined;
-  } catch (err) {
-    console.warn('[PRD Studio Modules JSON Parse Warn]', err instanceof Error ? err.message : err);
-    return undefined;
+function mergeModuleOutput(raw: string, existing: ModuleSpec[] | undefined, warnings: string[], patchIds?: string[]) {
+  if (patchIds && !/<MODULES_JSON>/i.test(raw)) return existing;
+  const updated = parseModulesJson(raw, existing);
+  if (!updated) {
+    warnings.push('模块说明缺失、格式错误或编号重复，已保留原有说明');
+    return existing;
+  }
+  if (!existing?.length) return updated;
+  const changes = new Map(updated.map(m => [m.id, m]));
+  const merged = existing.map(previous => {
+    const next = changes.get(previous.id);
+    changes.delete(previous.id);
+    if (!next) {
+      if (!patchIds) warnings.push(`${previous.id} 未返回，已保留原说明，请核对原型`);
+      return previous;
+    }
+    if (patchIds?.length && !patchIds.includes(previous.id)) {
+      if (Object.keys(exampleModule).some(key => next[key as keyof ModuleSpec] !== previous[key as keyof ModuleSpec])) {
+        warnings.push(`已忽略范围外的 ${previous.id} 模块改写`);
+      }
+      return previous;
+    }
+    return next;
+  });
+  return [...merged, ...changes.values()];
+}
+
+function validatePrototype(html: string) {
+  if (!/<html\b[^>]*>\s*\S[\s\S]*<\/html\s*>/i.test(html) ||
+      (/<body\b[^>]*>\s*<\/body>/i.test(html) && !/<script\b/i.test(html))) {
+    throw new Error('原型页面为空或 HTML 未闭合，请重新生成完整页面。');
+  }
+  // 只编译经典脚本，不在服务端执行模型生成的代码。模块和 JSON 由浏览器处理。
+  for (const [, attrs, source] of inlineScripts(html)) {
+    const type = attrs.match(/\stype\s*=\s*["']?([^"'\s>]+)/i)?.[1];
+    if (type && !/^(text|application)\/(java|ecma)script$/i.test(type)) continue;
+    try {
+      new Script(source);
+    } catch (err) {
+      throw new Error(`原型脚本语法错误，未修改原版本。${err instanceof Error ? err.message : ''}`);
+    }
   }
 }
 
@@ -257,28 +313,20 @@ export function parseLlmOutput(
   appliedMode: GenerateMode,
   fallbackModules?: ModuleSpec[]
 ): GenerateWithLlmResult {
-  const summary = extractTag(rawText, 'SUMMARY') || '已完成原型与 PRD 更新。';
-  const prdMarkdown = extractTag(rawText, 'PRD_MD') || fallbackPrd;
-  const modules = parseModulesJson(rawText) ?? fallbackModules;
-  let prototypeHtml = extractTag(rawText, 'PROTOTYPE_HTML');
-
-  if (!prototypeHtml) {
-    const htmlMatch = rawText.match(/(<!doctype html[\s\S]*<\/html>)/i) || rawText.match(/(<html[\s\S]*<\/html>)/i);
-    if (htmlMatch) {
-      prototypeHtml = stripCodeFence(htmlMatch[1]);
-    }
-  }
-
-  if (!prototypeHtml || !prototypeHtml.toLowerCase().includes('<html')) {
-    throw new Error('模型返回内容缺少完整 <PROTOTYPE_HTML> 页面结构，请重试或更换推理能力更强的模型。');
-  }
-
+  const prototypeHtml = extractTag(rawText, 'PROTOTYPE_HTML')
+    || rawText.match(/(?:<!doctype html[^>]*>\s*)?<html\b[\s\S]*<\/html>/i)?.[0] || '';
+  validatePrototype(prototypeHtml);
+  const warnings: string[] = [];
+  const prd = extractTag(rawText, 'PRD_MD');
+  if (!prd) warnings.push('未返回 PRD，已保留原有正文');
+  const modules = mergeModuleOutput(rawText, fallbackModules, warnings);
   return {
-    summary,
-    prdMarkdown,
+    summary: extractTag(rawText, 'SUMMARY') || '原型候选待验收。',
+    prdMarkdown: prd || fallbackPrd,
     prototypeHtml,
     modules,
     appliedMode,
+    patchWarning: warnings.join('。') || undefined,
   };
 }
 
@@ -531,11 +579,7 @@ export async function generateWithLlm(input: GenerateWithLlmInput): Promise<Gene
 
   if (input.mode === 'patch') {
     const syncPrd = input.syncPrd !== false;
-    const targetModuleIds = input.targetModule
-      ? [input.targetModule.id]
-      : input.openAnnotations.length > 0 && input.openAnnotations.every((a) => Boolean(a.moduleId))
-        ? Array.from(new Set(input.openAnnotations.map((a) => a.moduleId!)))
-        : [];
+    const targetModuleIds = patchScope(input);
     const includeScript =
       Boolean(input.targetModule) ||
       Boolean(input.extraInstruction?.trim()) ||
@@ -553,7 +597,6 @@ export async function generateWithLlm(input: GenerateWithLlmInput): Promise<Gene
     const summary = extractTag(rawPatchText, 'SUMMARY') || '局部原型修改待验收。';
     const htmlPatchRaw = extractTag(rawPatchText, 'HTML_PATCH') || '';
     const prdPatchRaw = syncPrd ? extractTag(rawPatchText, 'PRD_PATCH') || '' : '';
-    const updatedModules = syncPrd ? parseModulesJson(rawPatchText) ?? input.currentModules : input.currentModules;
 
     const htmlPatched = applySearchReplacePatches(input.currentPrototypeHtml, htmlPatchRaw);
     if (htmlPatched.appliedCount > 0 && htmlPatched.result.trim() && htmlPatched.result !== input.currentPrototypeHtml.replace(/\r\n/g, '\n')) {
@@ -562,7 +605,11 @@ export async function generateWithLlm(input: GenerateWithLlmInput): Promise<Gene
           ? applySearchReplacePatches(input.currentPrdMarkdown, prdPatchRaw)
           : { result: input.currentPrdMarkdown, appliedCount: 0, totalBlocks: 0, failedBlocks: 0 };
 
+      validatePrototype(htmlPatched.result);
       const warnings: string[] = [];
+      const updatedModules = syncPrd
+        ? mergeModuleOutput(rawPatchText, input.currentModules, warnings, targetModuleIds)
+        : input.currentModules;
       if (htmlPatched.failedBlocks > 0) {
         warnings.push(`HTML 有 ${htmlPatched.failedBlocks}/${htmlPatched.totalBlocks} 处补丁未精确命中`);
       }
