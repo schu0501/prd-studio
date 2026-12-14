@@ -57,7 +57,7 @@ export function HandoffChecklist({ checks, version, onNavigate, onRefresh }: Pro
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-base font-bold text-slate-100">交付前检查</h2>
         <span role="status" className={`text-xs font-medium ${issues ? 'text-amber-300' : pending ? 'text-slate-400' : 'text-emerald-300'}`}>
-          {pending ? '检查中…' : issues ? `${issues} 处待核对` : '本地检查通过'}
+          {pending ? '检查中…' : issues ? `${issues} 处待核对` : '静态检查通过'}
         </span>
         <button type="button" disabled={pending} onClick={onRefresh}
           className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50">

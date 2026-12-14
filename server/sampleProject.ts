@@ -70,11 +70,11 @@ export function createSampleProject(): PrdProject {
 
 ## 3. 页面地图与核心交互
 1. **顶部环境切换（M1）**：支持在「生产环境 / 灰度环境」之间实时切换，状态灯展示当前网关 SLA。
-2. **核心观测 KPI（M2）**：展示今日 Token 消耗、预估日成本（含预算进度条）、P95 首字延迟与自动 Fallback 挽回次数，随路由开关实时联动。
+2. **核心观测 KPI（M2）**：展示今日 Token 消耗、今日已用金额（含预算进度条）、首字延迟与活跃路由数。生产环境按全部路由汇总已用金额和已配置预算，灰度环境按 32% 模拟展示。
 3. **模型路由控制台（M3 / M4）**：
    - 支持「模型路由与配额」「熔断与降级策略」「近期异常日志」三个 Tab 切换；
    - 支持按模型名称关键词与状态实时过滤；
-   - 点击行内开关可直接切换路由启停状态，并同步更新顶部活跃模型数与预估成本。
+   - 点击行内开关切换路由状态，更新活跃模型数。停用不抹去已发生的消耗或已配置的预算。
 4. **预算与降级弹窗（M5）**：点击任意模型的「调整限额」弹出模态框，校验日预算必须 ≥ \$10，保存后即时更新表格并触发 Toast 提示。
 
 ## 4. 数据模型草案（\`ModelRoute\`）
@@ -88,6 +88,15 @@ export function createSampleProject(): PrdProject {
 | \`dailyCap\` | number | ✅ | 日预算上限（USD，≥ 10） |
 | \`fallbackModel\` | string | ✅ | 触发限流或超预算时自动切换的备选模型 |
 | \`enabled\` | boolean | ✅ | 路由是否启用 |
+
+原型中的 spend、cap、fallback 分别映射到 dailySpend、dailyCap、fallbackModel。
+
+## 5. 核心验收用例
+默认以平台管理员身份在生产环境操作。以下用例相互独立，均从初始数据开始。
+- AC-M3-01 搜索不存在的模型，出现空状态。清空关键词后恢复列表。
+- AC-M5-01 首行原限额为 100。输入 9 并保存，显示最低限额提示，弹窗保持打开，总预算仍为 250。
+- AC-M5-02 首行限额改为 10 并保存，弹窗关闭，总预算更新为 160。再次打开时显示 10。
+- AC-M5-03 首行输入 20 后取消，再次打开时仍为 100。
 `;
 
   const prototypeHtml = `<!doctype html>
@@ -148,7 +157,7 @@ export function createSampleProject(): PrdProject {
 
       <div class="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-medium text-slate-500">预估日成本 / 预算</span>
+          <span class="text-xs font-medium text-slate-500">今日已用 / 总预算</span>
           <span id="kpi-budget-pct" class="text-[11px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded">71%</span>
         </div>
         <div class="mt-2 flex items-baseline gap-1.5">
@@ -475,6 +484,14 @@ export function createSampleProject(): PrdProject {
     renderRoutes();
     updateKpis();
   </script>
+  <script type="application/json" id="prd-checks">
+  [
+    {"id":"AC-M3-01","steps":[["fill","#search-input","no-such-model"],["visible","#empty-state"],["fill","#search-input",""],["hidden","#empty-state"],["visible","#routes-tbody tr:first-child"]]},
+    {"id":"AC-M5-01","steps":[["click","#routes-tbody tr:first-child button:last-child"],["fill","#modal-cap-input","9"],["click","#modal-save"],["visible","#modal-error"],["visible","#edit-modal"],["text","#kpi-cap-total","/ $250"]]},
+    {"id":"AC-M5-02","steps":[["click","#routes-tbody tr:first-child button:last-child"],["fill","#modal-cap-input","10"],["click","#modal-save"],["hidden","#edit-modal"],["text","#kpi-cap-total","/ $160"],["click","#routes-tbody tr:first-child button:last-child"],["value","#modal-cap-input","10"]]},
+    {"id":"AC-M5-03","steps":[["click","#routes-tbody tr:first-child button:last-child"],["fill","#modal-cap-input","20"],["click","#modal-cancel"],["hidden","#edit-modal"],["click","#routes-tbody tr:first-child button:last-child"],["value","#modal-cap-input","100"]]}
+  ]
+  </script>
 </body>
 </html>`;
 
@@ -494,8 +511,8 @@ export function createSampleProject(): PrdProject {
       name: '核心 AI 用量与预算 KPI',
       category: 'main' as const,
       selector: '[data-prd-module="M2"]',
-      summary: '一屏呈现今日 Token 吞吐（含 7 日趋势条）、预估日成本/预算进度条、P95 首字延迟与自动 Fallback 挽回次数。',
-      interactions: '当下方模型路由启停或预算上限修改时，活跃路由数、总预算上限与消耗百分比实时联动。',
+      summary: '一屏呈现今日 Token 吞吐、今日已用金额与总预算、首字延迟和活跃路由数。',
+      interactions: '启停路由只调整活跃数。修改预算时更新总预算与使用百分比，已发生的消耗保留。',
       permissionsAndStates: '加载态显示 4 张卡片骨架屏；预算超过 85% 时进度条高亮预警。',
       dataAndApis: '字段：tokensToday、dailySpend、dailyCap、p95TtftMs、fallbackSavedCount；接口：GET /api/gateway/metrics',
     },

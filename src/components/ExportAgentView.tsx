@@ -6,6 +6,7 @@ import { buildFullPrdMarkdown, buildStandaloneExportHtml } from '../utils/prdExp
 import { formatHandoffChecks, inspectHandoff, type HandoffCheck } from '../utils/handoff';
 import { HandoffChecklist, useFileCheck, type HandoffTarget } from './HandoffChecklist';
 import { HandoffReview, type HandoffReviewState } from './HandoffReview';
+import { PrototypeChecks, usePrototypeChecks } from './PrototypeChecks';
 
 interface ExportAgentViewProps {
   project: PrdProject;
@@ -40,6 +41,7 @@ export function ExportAgentView({
     return inspectHandoff(project, prdDirty, root, dirtyModuleId);
   }, [project, prdDirty, dirtyModuleId]);
   const { check, refresh } = useFileCheck(project);
+  const audit = usePrototypeChecks(project, project.targetPlatform);
   const checks = [...localChecks, check];
   const questions = check.stale ? [] : review?.selected.map((index) => review.findings[index].question) ?? [];
 
@@ -57,7 +59,8 @@ export function ExportAgentView({
     '- annotations.json（画布标注及状态）',
     '',
     '交付前检查',
-    formatHandoffChecks([...localChecks, fileCheck]),
+    formatHandoffChecks(fileCheck.stale ? [fileCheck] : [...localChecks, fileCheck, audit.check]),
+    ...(!fileCheck.stale && audit.passed?.length ? [`- 本地验收通过 · ${audit.passed.join('、')}`] : []),
     ...(fileCheck.stale ? [] : questions.map((question) => `- 待确认的业务问题 · ${question}`)),
     '',
     '1. 先确认待核对项和文件差异，遇到需求冲突请向我确认。',
@@ -110,6 +113,7 @@ export function ExportAgentView({
   return (
     <div className="mx-auto max-w-4xl space-y-4 p-3 sm:p-5">
       <HandoffChecklist checks={checks} version={project.currentVersion} onNavigate={onNavigate} onRefresh={refresh} />
+      {!check.stale && <PrototypeChecks audit={audit} />}
       <HandoffReview project={project} config={llmConfig} onSettings={onSettings}
         review={check.stale ? null : review} onReview={onReview} />
       {copyError && (
@@ -126,7 +130,7 @@ export function ExportAgentView({
           </div>
           <button
             type="button"
-            disabled={check.pending}
+            disabled={check.pending || audit.running}
             onClick={async () => {
               const latest = await refresh();
               if (latest) await handleCopy('agentPrompt', agentPrompt(latest));

@@ -3,6 +3,7 @@ import test, { type TestContext } from 'node:test';
 import { generateWithLlm, parseLlmOutput, type GenerateWithLlmInput } from '../server/llmClient.ts';
 import { createSampleProject } from '../server/sampleProject.ts';
 import { buildFullPrdMarkdown } from '../src/utils/prdExport.ts';
+import { parseCases } from '../src/utils/prototypeCases.ts';
 
 const sample = createSampleProject();
 const rule = '每次变更都必须填写变更理由';
@@ -110,4 +111,24 @@ test('规划中止后不再调用第二次生成', async t => {
   });
   await assert.rejects(generateWithLlm({ ...input, mode: 'generate', planFirst: true, signal: controller.signal }), { name: 'AbortError' });
   assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('示例原型内置的可执行用例与 PRD 一一对应', () => {
+  const cases = parseCases(sample.prototypeHtml.match(/id="prd-checks">([\s\S]*?)<\/script>/)![1]);
+  assert.deepEqual(cases.map(item => item.id), sample.prdMarkdown.match(/AC-M\d+-\d+/g));
+  assert.equal(cases.length, 4);
+  assert.doesNotThrow(() => parseLlmOutput('<PROTOTYPE_HTML>' + sample.prototypeHtml + '</PROTOTYPE_HTML>', '', 'generate'));
+});
+
+test('交互验收只接受有限的声明式操作，拒绝空步骤、重复编号和没有断言的用例', () => {
+  const item = { id: 'AC-M1-01', steps: [['click', '#save'], ['text', '#notice', '保存成功']] };
+  for (const cases of [[], [item, item], Array(7).fill(item), [{ ...item, steps: [] }]]) {
+    assert.throws(() => parseCases(JSON.stringify(cases)));
+  }
+  for (const invalid of [
+    [['click', '#save']], [['visible', '#notice']], [['eval', 'code'], ['hidden', '#panel']],
+    [['fill', '#field'], ['visible', '#error']], [['click', ''], ['text', '#notice', '成功']],
+    [...Array(12).fill(['click', 'button']), ['visible', '#notice']],
+  ]) assert.throws(() => parseCases(JSON.stringify([{ ...item, steps: invalid }])));
+  assert.deepEqual(parseCases(JSON.stringify([item])), [item]);
 });

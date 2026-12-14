@@ -74,6 +74,10 @@ const DESIGN_RULES = `围绕最重要的用户任务组织界面。审批优先�
 按需使用导航、筛选、表格、弹窗。按指定平台与风格统一字号层级、色彩对比、间距、圆角和控件状态，给键盘焦点和触控留空间。
 用同一组可信的本地示例数据驱动列表、详情和汇总，字段名、单位、枚举、计算和舍入规则与 PRD 一致。可点击控件必须有实际行为，未实现的功能应明确禁用并说明原因。`;
 
+const CASE_GUIDE = `在原型 body 末尾内嵌 1 至 6 条核心交互用例（无交互的展示页可省略）。每条都从初始状态开始，id 对应 PRD 验收编号，steps 最多 12 步。
+只允许 ["click","唯一CSS选择器"]、["fill","选择器","字符串"] 及结果断言 visible、hidden、text、value。text 和 value 的第三项为精确的期望字符串。操作后必须验证实际变化。覆盖成功与适用的拒绝路径。按此格式生成产品自己的用例：
+<script type="application/json" id="prd-checks">[{"id":"AC-M1-01","steps":[["fill","#name","示例"],["click","#save"],["text","#result","已保存"]]}]</script>`;
+
 const SYSTEM_PROMPT = `你是一位资深产品经理和跨端交互设计师。根据需求、已保存规则和本次标注，交付可供研发实现和验收的中文 PRD、分模块说明和可交互原型。
 已保存资料是产品上下文。只落实本次明确修改，保留其他功能和编号。遇到相互冲突的要求，先保留原规则，在摘要与 PRD 中标出待确认项。
 
@@ -89,6 +93,7 @@ const SYSTEM_PROMPT = `你是一位资深产品经理和跨端交互设计师。
 - ${DESIGN_RULES}
 - 每个业务模块根节点（含隐藏 Tab、弹窗、抽屉）标注 data-prd-module="M1"、data-prd-module-name="模块中文名"、data-prd-module-category="main|tab|overlay"，与模块 JSON 的 id 和选择器一一对应。
 - 输出前逐条比对需求、模块、用例与原型的操作结果。保留未受影响的交互和数据，确保页面与脚本完整。
+- ${CASE_GUIDE}
 
 【输出格式硬性要求（必须严格遵守）】
 严禁使用 JSON 包裹 HTML，必须按如下四个 XML 标签块原样输出，不要输出任何标签外的解释文字：
@@ -110,6 +115,7 @@ ${JSON.stringify([exampleModule], null, 2)}
 const PATCH_SYSTEM_PROMPT = `你是一位资深的跨端产品架构师与前端精准重构工程师。
 ${DESIGN_RULES}
 涉及业务变更时，同步更新关联验收用例的操作及预期结果，保留需求编号并标明待确认事项。仅改原型时不得输出 PRD 或模块变更。
+只在变更涉及交互时补充相应用例。保留其他用例的步骤和断言，不得放宽断言掩盖错误。${CASE_GUIDE}
 当前任务是对已有单文件 HTML 原型与 Markdown PRD 进行【最小化局部补丁修改】，**严禁重写整个文件**，只修改本次指定模块、标注或局部指令涉及的片段，未提及的样式、布局、脚本和假数据必须原封不动保留。
 模块 ID 必须稳定。新增模块时标明 data-prd-module、data-prd-module-name 与 data-prd-module-category。同步 PRD 时仅输出本次变更或新增的模块说明，未改动时省略。格式示例：
 <MODULES_JSON>${JSON.stringify([exampleModule])}</MODULES_JSON>

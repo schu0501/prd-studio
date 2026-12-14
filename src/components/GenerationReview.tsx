@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GenerationCandidate, PrdProject } from '../types';
 import { ensureLocalTailwindAndBaseCss } from '../utils/iframeBridge';
+import { PrototypeChecks, usePrototypeChecks } from './PrototypeChecks';
 
 interface Props {
   project: PrdProject;
@@ -16,6 +17,7 @@ export function GenerationReview({ project, candidate, onAccept, onDiscard }: Pr
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const { snapshot, patchWarning, targetIds } = candidate;
+  const audit = usePrototypeChecks(snapshot, candidate.targetPlatform, project.prototypeHtml);
   const targets = project.annotations.filter((item) => targetIds.includes(item.id));
   const usage = snapshot.tokenUsage;
   useEffect(() => {
@@ -60,6 +62,7 @@ export function GenerationReview({ project, candidate, onAccept, onDiscard }: Pr
           </details>
         )}
         {patchWarning && <p role="alert" className="rounded-lg bg-amber-950 p-2 text-amber-200">{patchWarning}。请仅勾选已落实的标注。</p>}
+        <PrototypeChecks audit={audit} />
         {tab !== '原型' && <p className="text-xs text-slate-400">{text[0] === text[1] ? '内容未变化' : '红色和绿色分别标出仅在当前版本和候选版本出现的文本行。'}</p>}
         <div className="grid min-h-72 flex-1 grid-rows-2 gap-3 md:grid-cols-2 md:grid-rows-1">
           {[project, snapshot].map((version, i) => {
@@ -98,7 +101,7 @@ export function GenerationReview({ project, candidate, onAccept, onDiscard }: Pr
             {usage && <>本次消耗 {usage.totalTokens} Token · </>}{snapshot.contextSliced && '模块切片 · '}放弃不会退还模型用量
           </span>
           <button disabled={saving} className="rounded-lg border border-slate-600 px-4 py-2 hover:bg-slate-800" onClick={onDiscard}>放弃修改</button>
-          <button disabled={saving} className="rounded-lg bg-indigo-600 px-4 py-2 font-semibold hover:bg-indigo-500 disabled:opacity-50" onClick={accept}>
+          <button disabled={saving || audit.running} className="rounded-lg bg-indigo-600 px-4 py-2 font-semibold hover:bg-indigo-500 disabled:opacity-50" onClick={accept}>
             {saving ? '保存中…' : '接受并保存 v' + snapshot.version}
           </button>
         </footer>
