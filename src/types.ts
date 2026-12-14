@@ -104,3 +104,14 @@ export interface PrdProjectSummary {
   totalAnnotationCount: number;
   workspacePath: string;
 }
+
+export interface GenerationCandidate {
+  projectId: string;
+  baseUpdatedAt: string;
+  snapshot: VersionSnapshot;
+  targetIds: string[];
+  patchWarning?: string;
+  targetPlatform: TargetPlatformId;
+  uiStylePresetId: string;
+  uiStyleCustom: string;
+}

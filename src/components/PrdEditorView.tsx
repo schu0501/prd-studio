@@ -321,6 +321,7 @@ export function PrdEditorView({
       <div className={`grid min-h-0 flex-1 gap-4 ${mode === 'split' ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'}`}>
         {mode !== 'preview' && (
           <textarea
+            readOnly={savingPrd}
             value={prdDraft}
             onChange={(e) => onChangeDraft(e.target.value)}
             className="min-h-0 h-full resize-none rounded-2xl border border-slate-800 bg-slate-900 p-5 font-mono text-xs leading-relaxed text-slate-100 shadow-xs outline-none focus:border-indigo-500"

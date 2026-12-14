@@ -1,3 +1,4 @@
+import { GenerationReview } from './components/GenerationReview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
@@ -24,6 +25,7 @@ import { PrdEditorView } from './components/PrdEditorView';
 import { SettingsModal } from './components/SettingsModal';
 import { WorkspaceHeader, type MainTab, type ViewportSize } from './components/WorkspaceHeader';
 import type {
+  GenerationCandidate,
   AnnotationIntent,
   AnnotationItem,
   AnnotationPriority,
@@ -89,6 +91,7 @@ export default function App() {
   const [uiStylePresetId, setUiStylePresetId] = useState(DEFAULT_UI_STYLE_PRESET_ID);
   const [uiStyleCustom, setUiStyleCustom] = useState('');
   const [syncPrdOnPatch, setSyncPrdOnPatch] = useState(true);
+  const [candidate, setCandidate] = useState<GenerationCandidate | null>(null);
   const [generating, setGenerating] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [banner, setBanner] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(null);
@@ -264,27 +267,33 @@ export default function App() {
     return () => window.removeEventListener('message', onMessage);
   }, [syncIframeState]);
 
-  const persistProjectPatch = async (updated: PrdProject): Promise<PrdProject> => {
-    const res = await fetch(`/api/projects/${encodeURIComponent(updated.id)}`, {
+  const persistProjectPatch = async (
+    changes: Pick<Partial<PrdProject>, 'annotations' | 'modules' | 'prototypeHtml' | 'prdMarkdown'>,
+    review?: { candidate: GenerationCandidate; confirmedIds: string[] }
+  ): Promise<PrdProject> => {
+    if (!activeProject) throw new Error('请先选择项目');
+    const res = await fetch(`/api/projects/${encodeURIComponent(activeProject.id)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(updated),
+      body: JSON.stringify({ updatedAt: activeProject.updatedAt, ...(review ?? { changes }) }),
     });
     const data = (await res.json()) as { project?: PrdProject; error?: string };
     if (!res.ok || !data.project) {
       throw new Error(data.error || '保存项目失败');
     }
-    setActiveProject(data.project);
+    setActiveProject((current) => current?.id === activeProject.id ? data.project! : current);
     syncSummaryInList(data.project);
     return data.project;
   };
 
   const handleSelectProject = async (id: string) => {
-    if (prdDirty && activeProject?.id !== id) {
+    if (loadingProject || savingPrd || (activeProject?.id === id && prdDirty)) return;
+    if (prdDirty) {
       if (!window.confirm('当前 PRD 文档有未保存的修改，切换项目将丢弃未保存内容，确定继续吗？')) {
         return;
       }
     }
+    generateAbortRef.current?.abort();
     setLoadingProject(true);
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(id)}`);
@@ -305,6 +314,7 @@ export default function App() {
   };
 
   const handleDeleteProject = async (id: string, name: string) => {
+    if (prdDirty || generating) return showToast('info', '请先保存草稿或结束生成。');
     if (!window.confirm(`确定删除项目「${name}」及其本地文件吗？`)) return;
     try {
       const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -317,7 +327,7 @@ export default function App() {
   };
 
   const handleRunGenerate = async (
-    projectId: string,
+    base: PrdProject,
     mode: 'generate' | 'regenerate' | 'patch',
     instruction?: string,
     styleOverride?: { presetId: string; custom: string; platform?: TargetPlatformId },
@@ -330,6 +340,10 @@ export default function App() {
       return;
     }
 
+    if (prdDirty || savingPrd || loadingProject || previewVersion !== null) {
+      showToast('info', '请先保存 PRD 并返回当前版本，再开始生成。');
+      return;
+    }
     const controller = new AbortController();
     generateAbortRef.current?.abort();
     generateAbortRef.current = controller;
@@ -341,7 +355,8 @@ export default function App() {
         signal: controller.signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          projectId,
+          projectId: base.id,
+          baseUpdatedAt: base.updatedAt,
           mode,
           extraInstruction: instruction ?? extraPrompt,
           targetAnnotationIds,
@@ -353,35 +368,10 @@ export default function App() {
           llmConfig,
         }),
       });
-      const data = (await res.json()) as {
-        project?: PrdProject;
-        summary?: string;
-        appliedMode?: 'generate' | 'regenerate' | 'patch';
-        patchWarning?: string;
-        tokenUsage?: TokenUsage;
-        contextSliced?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.project) {
-        throw new Error(data.error || '生成失败');
-      }
-      setActiveProject(data.project);
-      setPrdDraft(data.project.prdMarkdown);
-      setPrdDirty(false);
-      setPreviewVersion(null);
-      setExtraPrompt('');
-      setAnnotateMode(false);
-      syncSummaryInList(data.project);
-      const modeTag = data.appliedMode === 'patch' ? '已局部重绘' : '已整页生成';
-      const warningSuffix = data.patchWarning ? `（注意：${data.patchWarning}）` : '';
-      const u = data.tokenUsage;
-      const usageSuffix = u
-        ? ` · 消耗：入 ${formatTokenCount(u.promptTokens)} / 出 ${formatTokenCount(u.completionTokens)}${u.thoughtTokens ? ` / 思 ${formatTokenCount(u.thoughtTokens)}` : ''}${data.contextSliced ? '（模块切片省流）' : ''}`
-        : '';
-      showToast(
-        data.patchWarning ? 'info' : 'success',
-        `${modeTag} v${data.project.currentVersion}：${data.summary || '更新成功'}${warningSuffix}${usageSuffix}`
-      );
+      const data = (await res.json()) as { candidate?: GenerationCandidate; error?: string };
+      if (controller.signal.aborted) return;
+      if (!res.ok || !data.candidate) throw new Error(data.error || '生成失败');
+      setCandidate(data.candidate);
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
         showToast('info', '已取消本次 AI 生成');
@@ -391,9 +381,29 @@ export default function App() {
     } finally {
       if (generateAbortRef.current === controller) {
         generateAbortRef.current = null;
+        setGenerating(false);
       }
-      setGenerating(false);
     }
+  };
+
+  const canReview = candidate && candidate.projectId === activeProject?.id &&
+    candidate.baseUpdatedAt === activeProject.updatedAt && !prdDirty && !loadingProject;
+  useEffect(() => {
+    if (candidate && !canReview) {
+      setCandidate(null);
+      showToast('info', '项目或草稿已变化，已放弃过期的生成结果。');
+    }
+  }, [candidate, canReview, showToast]);
+
+  const handleAccept = async (confirmedIds: string[]) => {
+    if (!activeProject || !candidate || !canReview) return;
+    const saved = await persistProjectPatch({}, { candidate, confirmedIds });
+    setCandidate(null);
+    setPrdDraft(saved.prdMarkdown);
+    setPreviewVersion(null);
+    setExtraPrompt('');
+    setAnnotateMode(false);
+    showToast('success', `已保存 v${saved.currentVersion}，确认 ${confirmedIds.length} 条标注`);
   };
 
   const handleCancelGenerate = () => {
@@ -447,7 +457,7 @@ export default function App() {
       await fetchProjectList(data.project.id);
 
       if (payload.generateNow) {
-        await handleRunGenerate(data.project.id, 'generate', payload.initialPrompt, {
+        await handleRunGenerate(data.project, 'generate', payload.initialPrompt, {
           platform: payload.targetPlatform,
           presetId: payload.uiStylePresetId,
           custom: payload.uiStyleCustom,
@@ -489,13 +499,11 @@ export default function App() {
 
     setPickedElement(null);
     try {
-      const saved = await persistProjectPatch({
-        ...activeProject,
+      await persistProjectPatch({
         annotations: [...activeProject.annotations, newItem],
       });
       setSelectedAnnotationId(newItem.id);
       showToast('success', `已添加标注 #${nextIndex} 并同步落盘`);
-      setActiveProject(saved);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : '保存标注失败');
     }
@@ -506,10 +514,14 @@ export default function App() {
     try {
       const nextAnnotations = activeProject.annotations.map((a) =>
         a.id === annId
-          ? { ...a, status: a.status === 'open' ? ('applied' as const) : ('open' as const) }
+          ? {
+              ...a,
+              status: a.status === 'open' ? ('applied' as const) : ('open' as const),
+              appliedInVersion: a.status === 'open' ? activeProject.currentVersion : undefined,
+            }
           : a
       );
-      await persistProjectPatch({ ...activeProject, annotations: nextAnnotations });
+      await persistProjectPatch({ annotations: nextAnnotations });
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : '更新标注状态失败');
     }
@@ -519,7 +531,7 @@ export default function App() {
     if (!activeProject) return;
     try {
       const nextAnnotations = activeProject.annotations.filter((a) => a.id !== annId);
-      await persistProjectPatch({ ...activeProject, annotations: nextAnnotations });
+      await persistProjectPatch({ annotations: nextAnnotations });
       if (selectedAnnotationId === annId) setSelectedAnnotationId(null);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : '删除标注失败');
@@ -531,7 +543,6 @@ export default function App() {
     setSavingPrd(true);
     try {
       await persistProjectPatch({
-        ...activeProject,
         prdMarkdown: prdDraft,
       });
       setPrdDirty(false);
@@ -545,11 +556,11 @@ export default function App() {
 
   const handleRestoreVersion = async (version: number) => {
     if (!activeProject) return;
+    if (prdDirty || generating) return showToast('info', '请先保存草稿或结束生成。');
     const snap = activeProject.versions.find((v) => v.version === version);
     if (!snap) return;
     try {
       await persistProjectPatch({
-        ...activeProject,
         prdMarkdown: snap.prdMarkdown,
         prototypeHtml: snap.prototypeHtml,
         modules: snap.modules ?? activeProject.modules,
@@ -569,7 +580,7 @@ export default function App() {
   const handleUpdateModules = async (nextModules: ModuleSpec[]) => {
     if (!activeProject) return;
     try {
-      await persistProjectPatch({ ...activeProject, modules: nextModules });
+      await persistProjectPatch({ modules: nextModules });
       showToast('success', '模块 PRD 说明已同步保存至 modules.json 与 PRD.md');
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : '保存模块说明失败');
@@ -610,7 +621,7 @@ export default function App() {
         error?: string;
       };
       if (!res.ok || !data.project) throw new Error(data.error || '补齐模块说明失败');
-      setActiveProject(data.project);
+      setActiveProject((current) => current?.id === activeProject.id ? data.project! : current);
       syncSummaryInList(data.project);
       const usageNote = data.tokenUsage
         ? ` · 消耗：入 ${formatTokenCount(data.tokenUsage.promptTokens)} / 出 ${formatTokenCount(data.tokenUsage.completionTokens)}`
@@ -665,7 +676,7 @@ export default function App() {
             <p className="mt-0.5 text-[11px] text-slate-400">可视化 PRD 原型与标注工作台</p>
             <button
               type="button"
-              onClick={() => setShowNewProject(true)}
+              onClick={() => prdDirty || generating ? showToast('info', '请先保存草稿或结束生成。') : setShowNewProject(true)}
               className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500"
             >
               <Plus className="h-4 w-4" />
@@ -1027,7 +1038,7 @@ export default function App() {
                 onPreviewModule={handlePreviewModule}
                 onUpdateModules={handleUpdateModules}
                 onRegenerateModule={(moduleId) =>
-                  activeProject && handleRunGenerate(activeProject.id, 'patch', '', undefined, undefined, moduleId)
+                  activeProject && handleRunGenerate(activeProject, 'patch', '', undefined, undefined, moduleId)
                 }
                 onAuditMissing={handleAuditMissingModules}
                 onJumpToAnnotations={() => setRightTab('annotations')}
@@ -1097,7 +1108,7 @@ export default function App() {
                               title="仅根据这一条标注局部重绘"
                               onClick={() =>
                                 activeProject &&
-                                handleRunGenerate(activeProject.id, 'patch', '', undefined, [ann.id])
+                                handleRunGenerate(activeProject, 'patch', '', undefined, [ann.id])
                               }
                               className="inline-flex items-center gap-0.5 rounded-md border border-indigo-500/30 bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-300 hover:bg-indigo-500/25 disabled:opacity-50"
                             >
@@ -1174,7 +1185,7 @@ export default function App() {
                   <button
                     type="button"
                     disabled={!activeProject || !canRunPatch}
-                    onClick={() => activeProject && handleRunGenerate(activeProject.id, 'patch')}
+                    onClick={() => activeProject && handleRunGenerate(activeProject, 'patch')}
                     className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
                   >
                     <Zap className="h-3.5 w-3.5" />
@@ -1183,7 +1194,7 @@ export default function App() {
                   <button
                     type="button"
                     disabled={!activeProject}
-                    onClick={() => activeProject && handleRunGenerate(activeProject.id, 'regenerate')}
+                    onClick={() => activeProject && handleRunGenerate(activeProject, 'regenerate')}
                     title="切换目标平台、UI 视觉风格或大幅重构时使用"
                     className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
                   >
@@ -1195,7 +1206,7 @@ export default function App() {
                 <button
                   type="button"
                   disabled={!activeProject}
-                  onClick={() => activeProject && handleRunGenerate(activeProject.id, 'generate')}
+                  onClick={() => activeProject && handleRunGenerate(activeProject, 'generate')}
                   className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500 disabled:opacity-50"
                 >
                   <Wand2 className="h-4 w-4" />
@@ -1209,6 +1220,10 @@ export default function App() {
         </aside>
       )}
 
+      {canReview && candidate && activeProject && (
+        <GenerationReview project={activeProject} candidate={candidate}
+          onAccept={handleAccept} onDiscard={() => setCandidate(null)} />
+      )}
       {/* 弹窗 */}
       {showSettings && (
         <SettingsModal

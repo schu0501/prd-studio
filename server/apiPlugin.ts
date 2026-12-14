@@ -3,18 +3,19 @@ import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Connect, Plugin } from 'vite';
-import type { DetectedDomModule, LlmConfig, PrdProject, PrdProjectSummary, TargetPlatformId } from '../src/types';
-import { DEFAULT_TARGET_PLATFORM_ID, formatPlatformSpec } from '../src/utils/platformPresets';
-import { buildFullPrdMarkdown } from '../src/utils/prdExport';
-import { DEFAULT_UI_STYLE_PRESET_ID, formatUiStyleSpec } from '../src/utils/uiStylePresets';
+import { acceptCandidate, RevisionConflict } from './review.ts';
+import type { GenerationCandidate, DetectedDomModule, LlmConfig, PrdProject, PrdProjectSummary, TargetPlatformId } from '../src/types.ts';
+import { DEFAULT_TARGET_PLATFORM_ID, formatPlatformSpec } from '../src/utils/platformPresets.ts';
+import { buildFullPrdMarkdown } from '../src/utils/prdExport.ts';
+import { DEFAULT_UI_STYLE_PRESET_ID, formatUiStyleSpec } from '../src/utils/uiStylePresets.ts';
 import {
   auditMissingModulesWithLlm,
   fetchAvailableModels,
   generateWithLlm,
   mergeTokenUsage,
   testLlmConnection,
-} from './llmClient';
-import { createSampleProject, createStarterPrdMarkdown, createStarterPrototypeHtml } from './sampleProject';
+} from './llmClient.ts';
+import { createSampleProject, createStarterPrdMarkdown, createStarterPrototypeHtml } from './sampleProject.ts';
 import {
   PROJECT_ID_RE,
   enqueueProjectOp,
@@ -25,12 +26,17 @@ import {
   slugifyProjectName,
   writeFileAtomic,
   writeLocalLlmConfig,
-} from './workspaceStore';
+} from './workspaceStore.ts';
 
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
-async function persistProject(project: PrdProject): Promise<PrdProject> {
+async function persistProject(project: PrdProject, expected?: string): Promise<PrdProject> {
   return enqueueProjectOp(project.id, async () => {
+    if (expected !== undefined) {
+      const latest = await readProjectFromDisk(project.id);
+      if (latest.updatedAt !== expected) throw new RevisionConflict();
+      project.updatedAt = new Date(Math.max(Date.now(), Date.parse(expected) + 1)).toISOString();
+    }
     const dir = resolveProjectDir(project.id);
     await fs.mkdir(dir, { recursive: true });
 
@@ -304,7 +310,7 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
               modules: [...(project.modules ?? []), ...auditResult.modules],
               totalTokenUsage: mergeTokenUsage(project.totalTokenUsage, auditResult.tokenUsage),
             };
-            const saved = await persistProject(updatedProject);
+            const saved = await persistProject(updatedProject, project.updatedAt);
             sendJson(res, 200, {
               project: saved,
               addedCount: auditResult.modules.length,
@@ -316,6 +322,7 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
           if (method === 'POST' && urlPath === '/llm/generate') {
             const body = await readJsonBody<{
               projectId?: string;
+              baseUpdatedAt?: string;
               mode?: 'generate' | 'regenerate' | 'patch';
               extraInstruction?: string;
               targetAnnotationIds?: string[];
@@ -333,6 +340,7 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
             }
 
             const project = await readProjectFromDisk(body.projectId);
+            if (body.baseUpdatedAt !== project.updatedAt) throw new RevisionConflict();
             const allOpenAnnotations = project.annotations.filter((a) => a.status === 'open');
             const targetIdSet =
               Array.isArray(body.targetAnnotationIds) && body.targetAnnotationIds.length > 0
@@ -387,7 +395,6 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
 
             const nextVersion = project.currentVersion + 1;
             const now = new Date().toISOString();
-            const appliedIdSet = new Set(targetAnnotations.map((a) => a.id));
 
             const defaultPromptUsed =
               mode === 'generate'
@@ -398,49 +405,28 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
                     ? `${generated.appliedMode === 'patch' ? '局部重绘' : '重绘'}（标注 #${targetAnnotations[0].index}）`
                     : `依据 ${targetAnnotations.length} 条标注${generated.appliedMode === 'patch' ? '局部重绘' : '整页重绘'}`;
 
-            const updatedProject: PrdProject = {
-              ...project,
+            const candidate: GenerationCandidate = {
+              projectId: project.id,
+              baseUpdatedAt: project.updatedAt,
               targetPlatform: nextPlatform,
               uiStylePresetId: nextStylePresetId,
               uiStyleCustom: nextStyleCustom,
-              currentVersion: nextVersion,
-              updatedAt: now,
-              prdMarkdown: generated.prdMarkdown,
-              prototypeHtml: generated.prototypeHtml,
-              modules: generated.modules ?? project.modules,
-              totalTokenUsage: mergeTokenUsage(project.totalTokenUsage, generated.tokenUsage),
-              annotations: project.annotations.map((a) =>
-                appliedIdSet.has(a.id) && (mode === 'patch' || mode === 'regenerate')
-                  ? { ...a, status: 'applied', appliedInVersion: nextVersion }
-                  : a
-              ),
-              versions: [
-                ...project.versions,
-                {
-                  version: nextVersion,
-                  createdAt: now,
-                  summary: generated.summary,
-                  promptUsed: body.extraInstruction?.trim() || defaultPromptUsed,
-                  prdMarkdown: generated.prdMarkdown,
-                  prototypeHtml: generated.prototypeHtml,
-                  modules: generated.modules ?? project.modules,
-                  tokenUsage: generated.tokenUsage,
-                  contextSliced: generated.contextSliced,
-                  syncPrd: generated.appliedMode === 'patch' ? syncPrd : true,
-                },
-              ],
-            };
-
-            const saved = await persistProject(updatedProject);
-            sendJson(res, 200, {
-              project: saved,
-              summary: generated.summary,
-              appliedMode: generated.appliedMode,
+              targetIds: mode === 'generate' ? [] : targetAnnotations.map((a) => a.id),
               patchWarning: generated.patchWarning,
-              tokenUsage: generated.tokenUsage,
-              contextSliced: generated.contextSliced,
-              savedInputChars: generated.savedInputChars,
-            });
+              snapshot: {
+                version: nextVersion,
+                createdAt: now,
+                summary: generated.summary,
+                promptUsed: body.extraInstruction?.trim() || defaultPromptUsed,
+                prdMarkdown: generated.prdMarkdown,
+                prototypeHtml: generated.prototypeHtml,
+                modules: generated.modules ?? project.modules,
+                tokenUsage: generated.tokenUsage,
+                contextSliced: generated.contextSliced,
+                syncPrd,
+              },
+            };
+            sendJson(res, 200, { candidate });
             return;
           }
 
@@ -481,14 +467,25 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
 
             if (method === 'PUT') {
               const existing = await readProjectFromDisk(projectId);
-              const body = await readJsonBody<Partial<PrdProject>>(req);
-              const updated: PrdProject = {
-                ...existing,
-                ...body,
-                id: existing.id,
-                updatedAt: new Date().toISOString(),
-              };
-              const saved = await persistProject(updated);
+              const body = await readJsonBody<{
+                updatedAt: string;
+                changes?: Pick<Partial<PrdProject>, 'annotations' | 'modules' | 'prdMarkdown' | 'prototypeHtml'>;
+                candidate?: GenerationCandidate;
+                confirmedIds?: string[];
+              }>(req);
+              if (!body.updatedAt || body.updatedAt !== existing.updatedAt) throw new RevisionConflict();
+              const updated = body.candidate
+                ? acceptCandidate(existing, body.candidate, body.confirmedIds ?? [])
+                : { ...existing };
+              if (!body.candidate) {
+                const changes = body.changes;
+                if (!changes) throw new Error('缺少项目变更，请刷新页面后重试');
+                if (changes.annotations) updated.annotations = changes.annotations;
+                if (changes.modules) updated.modules = changes.modules;
+                if (typeof changes.prdMarkdown === 'string') updated.prdMarkdown = changes.prdMarkdown;
+                if (typeof changes.prototypeHtml === 'string') updated.prototypeHtml = changes.prototypeHtml;
+              }
+              const saved = await persistProject(updated, existing.updatedAt);
               sendJson(res, 200, { project: saved });
               return;
             }
@@ -510,6 +507,10 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
               res.statusCode = 499;
               res.end();
             }
+            return;
+          }
+          if (err instanceof RevisionConflict) {
+            sendJson(res, 409, { error: err.message });
             return;
           }
           const message = err instanceof Error ? err.message : '本地接口处理异常';

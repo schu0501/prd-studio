@@ -1,0 +1,102 @@
+import { useEffect, useRef, useState } from 'react';
+import type { GenerationCandidate, PrdProject } from '../types';
+import { ensureLocalTailwindAndBaseCss } from '../utils/iframeBridge';
+
+interface Props {
+  project: PrdProject;
+  candidate: GenerationCandidate;
+  onAccept: (ids: string[]) => Promise<void>;
+  onDiscard: () => void;
+}
+
+export function GenerationReview({ project, candidate, onAccept, onDiscard }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [tab, setTab] = useState('原型');
+  const [checked, setChecked] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const { snapshot, patchWarning, targetIds } = candidate;
+  const targets = project.annotations.filter((item) => targetIds.includes(item.id));
+  const usage = snapshot.tokenUsage;
+  useEffect(() => {
+    const node = dialog.current!;
+    node.showModal();
+    return () => node.close();
+  }, []);
+
+  async function accept() {
+    setSaving(true);
+    try {
+      await onAccept(checked);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '保存失败');
+      setSaving(false);
+    }
+  }
+
+  const text = [project, snapshot].map((version) => tab === '模块说明'
+    ? JSON.stringify(version.modules ?? [], null, 2)
+    : version.prdMarkdown);
+  const lines = text.map((value) => value.split('\n'));
+  const sets = lines.map((list) => new Set(list));
+  return (
+    <dialog ref={dialog} aria-label="验收 AI 修改" onCancel={(event) => event.preventDefault()}
+      className="m-auto h-[94dvh] max-h-none w-[96vw] max-w-none rounded-2xl border border-slate-700 bg-slate-900 text-sm text-slate-100 shadow-2xl backdrop:bg-black/70">
+      <div className="flex h-full flex-col gap-3 overflow-auto p-4">
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold">验收 AI 修改 · {project.name}</h2>
+          <div className="flex gap-1 rounded-lg bg-slate-950 p-1">
+            {['原型', 'PRD', '模块说明'].map((name) => (
+              <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}
+                className="rounded-md px-4 py-1.5 text-slate-300 aria-pressed:bg-indigo-600 aria-pressed:text-white">{name}</button>
+            ))}
+          </div>
+        </header>
+        <p className="max-h-16 shrink-0 overflow-auto whitespace-pre-wrap text-slate-300">{snapshot.summary}</p>
+        {patchWarning && <p role="alert" className="rounded-lg bg-amber-950 p-2 text-amber-200">{patchWarning}。请仅勾选已落实的标注。</p>}
+        {tab !== '原型' && <p className="text-xs text-slate-400">{text[0] === text[1] ? '内容未变化' : '红色和绿色分别标出仅在当前版本和候选版本出现的文本行。'}</p>}
+        <div className="grid min-h-72 flex-1 grid-rows-2 gap-3 md:grid-cols-2 md:grid-rows-1">
+          {[project, snapshot].map((version, i) => {
+            const label = i ? '候选 v' + snapshot.version : '当前 v' + project.currentVersion;
+            return (
+              <section key={label} className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-slate-700 bg-slate-950">
+                <h3 className={'px-3 py-2 text-xs font-semibold ' + (i ? 'bg-indigo-950 text-indigo-200' : 'bg-slate-800')}>{label}</h3>
+                {tab === '原型' ? (
+                  <iframe title={label} className="min-h-0 w-full flex-1 bg-white" sandbox="allow-scripts allow-forms allow-modals"
+                    srcDoc={ensureLocalTailwindAndBaseCss(version.prototypeHtml)} />
+                ) : (
+                  <pre className="overflow-auto whitespace-pre-wrap break-all p-3 text-xs leading-6">
+                    {lines[i].map((line, index) => <span key={index} className={sets[1-i].has(line) ? '' :
+                      i ? 'bg-emerald-900 text-emerald-100' : 'bg-rose-900 text-rose-100'}>{line}{'\n'}</span>)}
+                  </pre>
+                )}
+              </section>
+            );
+          })}
+        </div>
+        {targets.length > 0 && (
+          <fieldset className="max-h-32 shrink-0 overflow-auto">
+            <legend className="text-xs text-slate-400">已验收 {checked.length} / {targets.length} · 未勾选的标注将保留为待处理</legend>
+            {targets.map((item) => (
+              <label key={item.id} className="flex cursor-pointer items-center gap-2 py-1">
+                <input type="checkbox" disabled={saving} checked={checked.includes(item.id)} onChange={(event) =>
+                  setChecked(event.target.checked ? [...checked, item.id] : checked.filter((id) => id !== item.id))} />
+                #{item.index} {item.comment}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        {error && <p role="alert" className="text-rose-300">{error}</p>}
+        <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-800 pt-3">
+          <span className="mr-auto text-xs text-slate-400">
+            {usage && <>本次消耗 {usage.totalTokens} Token · </>}{snapshot.contextSliced && '模块切片 · '}放弃不会退还模型用量
+          </span>
+          <button disabled={saving} className="rounded-lg border border-slate-600 px-4 py-2 hover:bg-slate-800" onClick={onDiscard}>放弃修改</button>
+          <button disabled={saving} className="rounded-lg bg-indigo-600 px-4 py-2 font-semibold hover:bg-indigo-500 disabled:opacity-50" onClick={accept}>
+            {saving ? '保存中…' : '接受并保存 v' + snapshot.version}
+          </button>
+        </footer>
+      </div>
+    </dialog>
+  );
+}

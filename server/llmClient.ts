@@ -290,17 +290,17 @@ export function applySearchReplacePatches(
   const blockRegex = /<<<<<<< SEARCH\s*\n([\s\S]*?)\n=======\s*\n([\s\S]*?)\n>>>>>>> REPLACE/g;
 
   let appliedCount = 0;
-  let totalBlocks = 0;
+  const totalBlocks = normalizedPatch.match(/<<<<<<< SEARCH/g)?.length ?? 0;
   let match: RegExpExecArray | null;
 
   while ((match = blockRegex.exec(normalizedPatch)) !== null) {
-    totalBlocks += 1;
     const search = match[1];
     const replace = match[2];
 
     if (!search) continue;
 
     if (current.includes(search)) {
+      if (current.indexOf(search) !== current.lastIndexOf(search)) continue;
       current = current.replace(search, () => replace);
       appliedCount += 1;
       continue;
@@ -323,8 +323,11 @@ export function applySearchReplacePatches(
         }
       }
       if (ok) {
+        if (foundStart !== -1) {
+          foundStart = -1;
+          break;
+        }
         foundStart = i;
-        break;
       }
     }
 
@@ -546,13 +549,13 @@ export async function generateWithLlm(input: GenerateWithLlmInput): Promise<Gene
 
     const patchCall = await callModelRaw(input.llmConfig, PATCH_SYSTEM_PROMPT, patchPrompt, 16384, input.signal);
     const rawPatchText = patchCall.text;
-    const summary = extractTag(rawPatchText, 'SUMMARY') || '已完成局部原型与 PRD 更新。';
-    const htmlPatchRaw = extractTag(rawPatchText, 'HTML_PATCH') || rawPatchText;
+    const summary = extractTag(rawPatchText, 'SUMMARY') || '局部原型修改待验收。';
+    const htmlPatchRaw = extractTag(rawPatchText, 'HTML_PATCH') || '';
     const prdPatchRaw = syncPrd ? extractTag(rawPatchText, 'PRD_PATCH') || '' : '';
-    const updatedModules = parseModulesJson(rawPatchText) ?? input.currentModules;
+    const updatedModules = syncPrd ? parseModulesJson(rawPatchText) ?? input.currentModules : input.currentModules;
 
     const htmlPatched = applySearchReplacePatches(input.currentPrototypeHtml, htmlPatchRaw);
-    if (htmlPatched.appliedCount > 0) {
+    if (htmlPatched.appliedCount > 0 && htmlPatched.result.trim() && htmlPatched.result !== input.currentPrototypeHtml.replace(/\r\n/g, '\n')) {
       const prdPatchedResult =
         syncPrd && prdPatchRaw.trim()
           ? applySearchReplacePatches(input.currentPrdMarkdown, prdPatchRaw)
@@ -579,53 +582,7 @@ export async function generateWithLlm(input: GenerateWithLlmInput): Promise<Gene
       };
     }
 
-    const directHtml = extractTag(rawPatchText, 'PROTOTYPE_HTML');
-    if (directHtml && directHtml.toLowerCase().includes('<html')) {
-      const prdDirect = syncPrd ? extractTag(rawPatchText, 'PRD_MD') : null;
-      const prdPatched = !syncPrd
-        ? input.currentPrdMarkdown
-        : prdDirect
-          ? prdDirect
-          : prdPatchRaw.trim()
-            ? applySearchReplacePatches(input.currentPrdMarkdown, prdPatchRaw).result
-            : input.currentPrdMarkdown;
-      return {
-        summary,
-        prdMarkdown: prdPatched,
-        prototypeHtml: directHtml,
-        modules: updatedModules,
-        appliedMode: 'patch',
-        tokenUsage: patchCall.usage,
-        contextSliced: sliceResult.sliced,
-        savedInputChars: sliceResult.savedChars,
-      };
-    }
-
-    console.warn('[PRD Studio Patch Fallback]', {
-      projectName: input.projectName,
-      totalBlocks: htmlPatched.totalBlocks,
-      reason: 'HTML patch did not match current source, falling back to full regenerate',
-    });
-    const fallbackInput: GenerateWithLlmInput = { ...input, mode: 'regenerate' };
-    const fullCall = await callModelRaw(
-      input.llmConfig,
-      SYSTEM_PROMPT,
-      buildUserPrompt(fallbackInput),
-      32768,
-      input.signal
-    );
-    const parsedFull = parseLlmOutput(
-      fullCall.text,
-      input.currentPrdMarkdown,
-      'regenerate',
-      input.currentModules
-    );
-    return {
-      ...parsedFull,
-      tokenUsage: mergeTokenUsage(patchCall.usage, fullCall.usage),
-      contextSliced: false,
-      savedInputChars: 0,
-    };
+    throw new Error('局部补丁未命中或未产生有效修改，原内容已保留。请细化指令后重试，或手动选择整页重绘。');
   }
 
   const userPrompt = buildUserPrompt(input);

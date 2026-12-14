@@ -76,7 +76,7 @@ export function enqueueProjectOp<T>(projectId: string, op: () => Promise<T>): Pr
     }
   });
   projectQueues.set(projectId, settled);
-  return next;
+  return settled;
 }
 
 export function getLlmConfigPath(cwd = process.cwd()): string {

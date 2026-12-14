@@ -129,10 +129,10 @@ export function WorkspaceHeader({
 
             {activeProject.totalTokenUsage && activeProject.totalTokenUsage.totalTokens > 0 && (
               <span
-                title={`累计输入 ${activeProject.totalTokenUsage.promptTokens} / 输出 ${activeProject.totalTokenUsage.completionTokens}${activeProject.totalTokenUsage.thoughtTokens ? ` / 思考 ${activeProject.totalTokenUsage.thoughtTokens}` : ''}`}
+                title={`已保存版本及模块补齐累计输入 ${activeProject.totalTokenUsage.promptTokens} / 输出 ${activeProject.totalTokenUsage.completionTokens}${activeProject.totalTokenUsage.thoughtTokens ? ` / 思考 ${activeProject.totalTokenUsage.thoughtTokens}` : ''}`}
                 className="hidden rounded-md border border-slate-800 bg-slate-950 px-2 py-1 font-mono text-[10px] text-slate-400 lg:inline-flex"
               >
-                累计 {formatTokenCount(activeProject.totalTokenUsage.totalTokens)} tok
+                已保存 {formatTokenCount(activeProject.totalTokenUsage.totalTokens)} tok
               </span>
             )}
 
