@@ -21,6 +21,7 @@ interface NewProjectModalProps {
     uiStylePresetId: string;
     uiStyleCustom: string;
     generateNow: boolean;
+    planFirst: boolean;
   }) => void;
   onOpenSettings: () => void;
   onClose: () => void;
@@ -33,6 +34,7 @@ export function NewProjectModal({ llmReady, onCreate, onOpenSettings, onClose }:
   const [uiStylePresetId, setUiStylePresetId] = useState(DEFAULT_UI_STYLE_PRESET_ID);
   const [uiStyleCustom, setUiStyleCustom] = useState('');
   const [generateNow, setGenerateNow] = useState(llmReady);
+  const [planFirst, setPlanFirst] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -48,6 +50,7 @@ export function NewProjectModal({ llmReady, onCreate, onOpenSettings, onClose }:
       uiStylePresetId,
       uiStyleCustom: uiStyleCustom.trim(),
       generateNow: generateNow && llmReady,
+      planFirst,
     });
   };
 
@@ -188,6 +191,12 @@ export function NewProjectModal({ llmReady, onCreate, onOpenSettings, onClose }:
                   去配置 →
                 </button>
               </div>
+            )}
+            {llmReady && generateNow && (
+              <label className="mt-3 flex cursor-pointer items-center gap-2.5 text-xs text-slate-300">
+                <input type="checkbox" className="size-4" checked={planFirst} onChange={e => setPlanFirst(e.target.checked)} />
+                先规划再生成（共 2 次模型调用，可能产生额外费用）
+              </label>
             )}
           </div>
 

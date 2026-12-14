@@ -53,6 +53,12 @@ export function GenerationReview({ project, candidate, onAccept, onDiscard }: Pr
           </div>
         </header>
         <p className="max-h-16 shrink-0 overflow-auto whitespace-pre-wrap text-slate-300">{snapshot.summary}</p>
+        {candidate.plan && (
+          <details className="shrink-0 rounded-lg bg-slate-950 px-3 py-2 text-xs text-slate-300">
+            <summary className="cursor-pointer text-indigo-300">查看生成前的规划草案 · 仅供核对</summary>
+            <p className="mt-2 max-h-36 overflow-auto whitespace-pre-wrap wrap-anywhere leading-5">{candidate.plan}</p>
+          </details>
+        )}
         {patchWarning && <p role="alert" className="rounded-lg bg-amber-950 p-2 text-amber-200">{patchWarning}。请仅勾选已落实的标注。</p>}
         {tab !== '原型' && <p className="text-xs text-slate-400">{text[0] === text[1] ? '内容未变化' : '红色和绿色分别标出仅在当前版本和候选版本出现的文本行。'}</p>}
         <div className="grid min-h-72 flex-1 grid-rows-2 gap-3 md:grid-cols-2 md:grid-rows-1">

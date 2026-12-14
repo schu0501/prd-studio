@@ -118,6 +118,7 @@ export interface HandoffFinding {
 }
 
 export interface GenerationCandidate {
+  plan?: string;
   projectId: string;
   baseUpdatedAt: string;
   snapshot: VersionSnapshot;

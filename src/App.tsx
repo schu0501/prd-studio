@@ -98,7 +98,9 @@ export default function App() {
   const hasDraft = prdDirty || dirtyModuleId !== null;
   const [savingPrd, setSavingPrd] = useState(false);
 
-  const [extraPrompt, setExtraPrompt] = useState('');
+  const [instructions, setInstructions] = useState<Record<string, string>>({});
+  const extraPrompt = activeProject ? instructions[activeProject.id] ?? '' : '';
+  const [planFirst, setPlanFirst] = useState(false);
   const [targetPlatform, setTargetPlatform] = useState<TargetPlatformId>(DEFAULT_TARGET_PLATFORM_ID);
   const [uiStylePresetId, setUiStylePresetId] = useState(DEFAULT_UI_STYLE_PRESET_ID);
   const [uiStyleCustom, setUiStyleCustom] = useState('');
@@ -223,6 +225,12 @@ export default function App() {
     activeProject?.uiStylePresetId,
     activeProject?.uiStyleCustom,
   ]);
+
+  useEffect(() => {
+    setPlanFirst(false);
+    setSyncPrdOnPatch(true);
+    setAnnotateMode(false);
+  }, [activeProject?.id]);
 
   useEffect(() => {
     if (!generating) {
@@ -355,7 +363,7 @@ export default function App() {
     base: PrdProject,
     mode: 'generate' | 'regenerate' | 'patch',
     instruction?: string,
-    styleOverride?: { presetId: string; custom: string; platform?: TargetPlatformId },
+    styleOverride?: { presetId: string; custom: string; platform?: TargetPlatformId; planFirst: boolean },
     targetAnnotationIds?: string[],
     targetModuleId?: string
   ) => {
@@ -383,6 +391,7 @@ export default function App() {
           projectId: base.id,
           baseUpdatedAt: base.updatedAt,
           mode,
+          planFirst: mode !== 'patch' && (styleOverride?.planFirst ?? planFirst),
           extraInstruction: instruction ?? extraPrompt,
           targetAnnotationIds,
           targetModuleId,
@@ -427,7 +436,9 @@ export default function App() {
     setPrdDraft(saved.prdMarkdown);
     setModuleDraft(null);
     setPreviewVersion(null);
-    setExtraPrompt('');
+    if (extraPrompt && candidate.snapshot.promptUsed === extraPrompt) {
+      setInstructions(prev => ({ ...prev, [saved.id]: '' }));
+    }
     setAnnotateMode(false);
     showToast('success', `已保存 v${saved.currentVersion}，确认 ${confirmedIds.length} 条标注`);
   };
@@ -458,6 +469,7 @@ export default function App() {
     uiStylePresetId: string;
     uiStyleCustom: string;
     generateNow: boolean;
+    planFirst: boolean;
   }) => {
     setShowNewProject(false);
     setDrawer(null);
@@ -485,7 +497,8 @@ export default function App() {
       await fetchProjectList(data.project.id);
 
       if (payload.generateNow) {
-        await handleRunGenerate(data.project, 'generate', payload.initialPrompt, {
+        await handleRunGenerate(data.project, 'generate', '', {
+          planFirst: payload.planFirst,
           platform: payload.targetPlatform,
           presetId: payload.uiStylePresetId,
           custom: payload.uiStyleCustom,
@@ -1040,7 +1053,11 @@ export default function App() {
             <textarea
               rows={2}
               value={extraPrompt}
-              onChange={(e) => setExtraPrompt(e.target.value)}
+              disabled={!activeProject || generating}
+              onChange={e => {
+                const value = e.target.value;
+                if (activeProject) setInstructions(prev => ({ ...prev, [activeProject.id]: value }));
+              }}
               placeholder={
                 activeProject?.initialPrompt
                   ? `补充修改指令（例如：增加导出按钮 / 调整表单校验...）`
@@ -1229,6 +1246,11 @@ export default function App() {
                 </label>
               )}
 
+              <label className="mb-2.5 flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-300">
+                <input type="checkbox" checked={planFirst} disabled={generating} onChange={e => setPlanFirst(e.target.checked)} />
+                {hasInteractivePrototype ? '整页重绘前先规划' : '先规划再生成'}
+                <span className="text-slate-400">共 2 次调用，可能额外计费</span>
+              </label>
               {generating ? (
                 <div className="flex items-center gap-2">
                   <div className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600/85 px-3 py-2.5 text-xs font-semibold text-white">

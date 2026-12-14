@@ -82,3 +82,32 @@ test('交付文件只同步工作台的版本字段，保留业务版本和历�
   assert.match(prd, /协议版本 v1/);
   assert.match(sample.prdMarkdown, /当前版本\*\*：v1/);
 });
+
+test('按需规划整页，默认及局部只请求一次，规划遵守项目规则并合并用量', async t => {
+  const plan = 'R1 → M5 → AC-M5-01 测试变更理由';
+  const calls = mockModel(t, page, plan, page, patch);
+  await generateWithLlm({ ...input, mode: 'generate' });
+  assert.equal(calls.length, 1);
+  const planned = await generateWithLlm({ ...input, mode: 'regenerate', planFirst: true });
+  assert.ok(calls[1].prompt.includes(rule));
+  assert.ok(!calls[1].prompt.includes('target.cap = Math.round(val)'));
+  assert.ok(calls[2].prompt.includes(plan));
+  assert.ok(calls[2].prompt.includes(rule));
+  assert.ok(calls[2].prompt.includes('target.cap = Math.round(val)'));
+  assert.equal(planned.plan, plan);
+  assert.equal(planned.tokenUsage?.totalTokens, 60);
+  await generateWithLlm({ ...input, planFirst: true });
+  assert.equal(calls.length, 4);
+  assert.match(calls[0].system, /待确认/);
+  assert.match(calls[0].system, /AC-M1-01/);
+});
+
+test('规划中止后不再调用第二次生成', async t => {
+  const controller = new AbortController();
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    controller.abort();
+    return Response.json({ choices: [{ message: { content: '任务路径' } }] });
+  });
+  await assert.rejects(generateWithLlm({ ...input, mode: 'generate', planFirst: true, signal: controller.signal }), { name: 'AbortError' });
+  assert.equal(fetch.mock.callCount(), 1);
+});

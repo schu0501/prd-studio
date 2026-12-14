@@ -350,6 +350,7 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
               mode?: 'generate' | 'regenerate' | 'patch';
               extraInstruction?: string;
               targetAnnotationIds?: string[];
+              planFirst?: boolean;
               targetModuleId?: string;
               targetPlatform?: TargetPlatformId;
               uiStylePresetId?: string;
@@ -399,6 +400,7 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
             try {
               generated = await generateWithLlm({
                 mode,
+                planFirst: body.planFirst === true,
                 projectName: project.name,
                 initialPrompt: project.initialPrompt,
                 platformSpec,
@@ -437,6 +439,7 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
               uiStyleCustom: nextStyleCustom,
               targetIds: mode === 'generate' ? [] : targetAnnotations.map((a) => a.id),
               patchWarning: generated.patchWarning,
+              plan: generated.plan,
               snapshot: {
                 version: nextVersion,
                 createdAt: now,

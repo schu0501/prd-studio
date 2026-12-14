@@ -25,10 +25,10 @@ export const TARGET_PLATFORM_PRESETS: PlatformPreset[] = [
     id: 'mobile-app',
     name: '移动端 App（iOS / Android）',
     shortName: 'App',
-    tagline: '390px 竖屏 · 底部 TabBar + 底部抽屉',
+    tagline: '390px 竖屏 · 单手操作与安全区',
     defaultViewport: 'mobile',
     promptGuideline:
-      '目标端为【移动端 App（iOS / Android）】且按 390px 竖屏手机视口设计：顶部预留手机状态栏安全区与页面标题/返回按钮；底部固定 TabBar（3-5 项）；正文采用单列卡片或信息流布局；表单/筛选/详情确认优先使用底部滑出抽屉（BottomSheet / ActionSheet）；主要按钮触控热区高度 ≥44px；严禁出现桌面宽表格或左侧边栏。',
+      '目标端为【移动端 App（iOS / Android）】。以 390px 竖屏设计，预留上下安全区，确保主要触控区域高度 ≥44px。以任务为中心安排单列内容，在多个同级目的地之间切换时可用底部导航。避免桌面宽表格和侧栏，窄屏不得遮挡主要操作。',
   },
   {
     id: 'miniprogram',
