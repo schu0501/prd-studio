@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import type { Connect, Plugin } from 'vite';
-import { acceptCandidate, RevisionConflict } from './review.ts';
+import { acceptCandidate, repairCandidate, RevisionConflict } from './review.ts';
 import type { GenerationCandidate, DetectedDomModule, LlmConfig, PrdProject, PrdProjectSummary, TargetPlatformId } from '../src/types.ts';
 import { DEFAULT_TARGET_PLATFORM_ID, formatPlatformSpec } from '../src/utils/platformPresets.ts';
 import { checkHandoffFiles, handoffFiles } from './handoffFiles.ts';
@@ -351,6 +351,7 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
               extraInstruction?: string;
               targetAnnotationIds?: string[];
               planFirst?: boolean;
+              repair?: { candidate: GenerationCandidate; issues: string[] };
               targetModuleId?: string;
               targetPlatform?: TargetPlatformId;
               uiStylePresetId?: string;
@@ -398,6 +399,12 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
             const syncPrd = mode === 'patch' ? body.syncPrd !== false : true;
             let generated;
             try {
+              if (body.repair) {
+                const { candidate, issues } = body.repair;
+                const repaired = await repairCandidate(project, candidate, issues, body.llmConfig, controller.signal);
+                sendJson(res, 200, { candidate: repaired });
+                return;
+              }
               generated = await generateWithLlm({
                 mode,
                 planFirst: body.planFirst === true,

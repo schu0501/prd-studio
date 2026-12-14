@@ -6,18 +6,20 @@ import { PrototypeChecks, usePrototypeChecks } from './PrototypeChecks';
 interface Props {
   project: PrdProject;
   candidate: GenerationCandidate;
+  onRepair: (issues: string[], signal: AbortSignal) => Promise<void>;
   onAccept: (ids: string[]) => Promise<void>;
   onDiscard: () => void;
 }
 
-export function GenerationReview({ project, candidate, onAccept, onDiscard }: Props) {
+export function GenerationReview({ project, candidate, onRepair, onAccept, onDiscard }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [tab, setTab] = useState('原型');
   const [checked, setChecked] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [repairing, setRepairing] = useState<AbortController | null>(null);
   const [error, setError] = useState('');
   const { snapshot, patchWarning, targetIds } = candidate;
-  const audit = usePrototypeChecks(snapshot, candidate.targetPlatform, project.prototypeHtml);
+  const audit = usePrototypeChecks(snapshot, candidate.targetPlatform, project.prototypeHtml, candidate.repaired);
   const targets = project.annotations.filter((item) => targetIds.includes(item.id));
   const usage = snapshot.tokenUsage;
   useEffect(() => {
@@ -25,6 +27,21 @@ export function GenerationReview({ project, candidate, onAccept, onDiscard }: Pr
     node.showModal();
     return () => node.close();
   }, []);
+
+  useEffect(() => () => repairing?.abort(), [repairing]);
+
+  async function repair() {
+    const controller = new AbortController();
+    setRepairing(controller);
+    setError('');
+    try {
+      await onRepair(audit.failures, controller.signal);
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : '定向修复失败');
+    } finally {
+      setRepairing(null);
+    }
+  }
 
   async function accept() {
     setSaving(true);
@@ -62,7 +79,16 @@ export function GenerationReview({ project, candidate, onAccept, onDiscard }: Pr
           </details>
         )}
         {patchWarning && <p role="alert" className="rounded-lg bg-amber-950 p-2 text-amber-200">{patchWarning}。请仅勾选已落实的标注。</p>}
-        <PrototypeChecks audit={audit} />
+        <PrototypeChecks audit={audit} disabled={saving || !!repairing} />
+        {audit.failures.length > 0 && !candidate.repaired && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
+            <button type="button" disabled={saving} onClick={() => repairing ? repairing.abort() : repair()}
+              className="rounded-lg border border-indigo-400/50 px-3 py-1.5 font-medium text-indigo-200 hover:bg-indigo-950">
+              {repairing ? '停止修复' : '按失败项修复'}
+            </button>
+            发送候选原型和失败信息给模型，调用 1 次，可能产生费用。修复后重新验收。
+          </div>
+        )}
         {tab !== '原型' && <p className="text-xs text-slate-400">{text[0] === text[1] ? '内容未变化' : '红色和绿色分别标出仅在当前版本和候选版本出现的文本行。'}</p>}
         <div className="grid min-h-72 flex-1 grid-rows-2 gap-3 md:grid-cols-2 md:grid-rows-1">
           {[project, snapshot].map((version, i) => {
@@ -88,7 +114,7 @@ export function GenerationReview({ project, candidate, onAccept, onDiscard }: Pr
             <legend className="text-xs text-slate-400">已验收 {checked.length} / {targets.length} · 未勾选的标注将保留为待处理</legend>
             {targets.map((item) => (
               <label key={item.id} className="flex cursor-pointer items-center gap-2 py-1">
-                <input type="checkbox" disabled={saving} checked={checked.includes(item.id)} onChange={(event) =>
+                <input type="checkbox" disabled={saving || !!repairing} checked={checked.includes(item.id)} onChange={(event) =>
                   setChecked(event.target.checked ? [...checked, item.id] : checked.filter((id) => id !== item.id))} />
                 #{item.index} {item.comment}
               </label>
@@ -101,7 +127,7 @@ export function GenerationReview({ project, candidate, onAccept, onDiscard }: Pr
             {usage && <>本次消耗 {usage.totalTokens} Token · </>}{snapshot.contextSliced && '模块切片 · '}放弃不会退还模型用量
           </span>
           <button disabled={saving} className="rounded-lg border border-slate-600 px-4 py-2 hover:bg-slate-800" onClick={onDiscard}>放弃修改</button>
-          <button disabled={saving || audit.running} className="rounded-lg bg-indigo-600 px-4 py-2 font-semibold hover:bg-indigo-500 disabled:opacity-50" onClick={accept}>
+          <button disabled={saving || !!repairing || audit.running} className="rounded-lg bg-indigo-600 px-4 py-2 font-semibold hover:bg-indigo-500 disabled:opacity-50" onClick={accept}>
             {saving ? '保存中…' : '接受并保存 v' + snapshot.version}
           </button>
         </footer>

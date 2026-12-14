@@ -119,6 +119,7 @@ export interface HandoffFinding {
 
 export interface GenerationCandidate {
   plan?: string;
+  repaired?: boolean;
   projectId: string;
   baseUpdatedAt: string;
   snapshot: VersionSnapshot;

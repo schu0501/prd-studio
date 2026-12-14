@@ -1307,7 +1307,19 @@ export default function App() {
       )}
 
       {canReview && candidate && activeProject && (
-        <GenerationReview project={activeProject} candidate={candidate}
+        <GenerationReview key={candidate.repaired ? 'repaired' : 'initial'} project={activeProject} candidate={candidate}
+          onRepair={async (issues, signal) => {
+            const res = await fetch('/api/llm/generate', {
+              method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                projectId: activeProject.id, baseUpdatedAt: candidate.baseUpdatedAt, llmConfig,
+                repair: { candidate, issues },
+              }),
+            });
+            const data = await res.json() as { candidate?: GenerationCandidate; error?: string };
+            if (!res.ok || !data.candidate) throw new Error(data.error || '修复失败，已保留原候选。');
+            if (!signal.aborted) setCandidate(data.candidate);
+          }}
           onAccept={handleAccept} onDiscard={() => setCandidate(null)} />
       )}
       {/* 弹窗 */}

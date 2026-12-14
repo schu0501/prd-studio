@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { applySearchReplacePatches, generateWithLlm } from '../server/llmClient.ts';
-import { acceptCandidate, RevisionConflict } from '../server/review.ts';
+import { acceptCandidate, repairCandidate, RevisionConflict } from '../server/review.ts';
 import { createSampleProject } from '../server/sampleProject.ts';
 import type { GenerationCandidate } from '../src/types.ts';
 
@@ -67,4 +67,27 @@ test('未命中或返回整页时不自动重试，关闭同步时忽略 PRD 补
   const result = await generateWithLlm({ ...input, syncPrd: false });
   assert.equal(result.prototypeHtml, '<html>new</html>');
   assert.equal(result.prdMarkdown, 'old');
+});
+
+test('定向修复只修改候选原型，保留需求与标注范围，不放宽用例或自动保存', async t => {
+  const start = { ...candidate, snapshot: { ...candidate.snapshot, prototypeHtml: project.prototypeHtml } };
+  const issues = ['AC-M5-01 · 第 4 步 · 未显示错误'];
+  const fix = (from: string, to: string) => '<HTML_PATCH>\n<<<<<<< SEARCH\n' + from + '\n=======\n' + to + '\n>>>>>>> REPLACE\n</HTML_PATCH>';
+  let content = fix('>保存策略</button>', '>保存变更</button>');
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ choices: [{ message: { content } }], usage: { total_tokens: 50 } }));
+  await assert.rejects(repairCandidate(project, { ...start, baseUpdatedAt: 'old' }, issues, input.llmConfig), RevisionConflict);
+  assert.equal(fetch.mock.callCount(), 0);
+  const repaired = await repairCandidate(project, start, issues, input.llmConfig);
+  assert.ok(repaired.snapshot.prototypeHtml.includes('保存变更'));
+  assert.ok(!start.snapshot.prototypeHtml.includes('保存变更'));
+  assert.equal(repaired.snapshot.prdMarkdown, start.snapshot.prdMarkdown);
+  assert.deepEqual(repaired.targetIds, start.targetIds);
+  assert.equal(repaired.snapshot.version, start.snapshot.version);
+  assert.equal(project.currentVersion, 1);
+  assert.equal(repaired.snapshot.tokenUsage?.totalTokens, (start.snapshot.tokenUsage?.totalTokens ?? 0) + 50);
+  await assert.rejects(repairCandidate(project, repaired, issues, input.llmConfig), /修复/);
+  assert.equal(fetch.mock.callCount(), 1);
+  content = fix('AC-M5-01', 'AC-M5-09');
+  await assert.rejects(repairCandidate(project, start, issues, input.llmConfig), /验收用例/);
 });
