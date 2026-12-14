@@ -86,7 +86,9 @@ function inspectModules(root: ParentNode, specs: ModuleSpec[]): HandoffCheck {
     issues.add(`原型区域「${label}」未关联模块说明。`);
   }
   if (!regions.length) issues.add('未识别出可核对的原型区域。请添加 data-prd-module 或模块选择器。');
-  return { title: '原型覆盖', summary: `${covered.size}/${regions.length} 个区域已关联`, issues: [...issues], target: 'modules' };
+  const unmatched = specs.length - covered.size;
+  const summary = `${covered.size}/${regions.length} 个区域已关联` + (unmatched ? ` · ${unmatched} 份说明待定位` : '');
+  return { title: '原型覆盖', summary, issues: [...issues], target: 'modules' };
 }
 
 function inspectPins(root: ParentNode, project: PrdProject): HandoffCheck {
@@ -107,7 +109,10 @@ function inspectPins(root: ParentNode, project: PrdProject): HandoffCheck {
   return { title: '画布标注', summary, issues, target: 'annotations' };
 }
 
-export function inspectHandoff(project: PrdProject, prdDirty: boolean, root: Document, dirtyModuleId: string | null = null): HandoffCheck[] {
+export function inspectArtifact(
+  project: Pick<PrdProject, 'prdMarkdown' | 'prototypeHtml' | 'modules'>,
+  root: Document, prdDirty = false, dirtyModuleId: string | null = null
+): HandoffCheck[] {
   const issues: string[] = [];
   if (prdDirty) issues.push('草稿尚未保存，本次交付只包含已保存的正文。');
   if (!project.prdMarkdown.replace(/^[ \t]*#+[ \t]+.*$/gm, '').trim()) issues.push('PRD 缺少正文，请补充需求与验收标准。');
@@ -118,7 +123,11 @@ export function inspectHandoff(project: PrdProject, prdDirty: boolean, root: Doc
   const coverage: HandoffCheck = starter
     ? { title: '原型覆盖', summary: '缺少原型', issues: ['请先生成可交互原型。'], target: 'prototype' }
     : inspectModules(root, modules);
-  return [prd, coverage, inspectSpecs(modules, dirtyModuleId), inspectPins(root, project)];
+  return [prd, coverage, inspectSpecs(modules, dirtyModuleId)];
+}
+
+export function inspectHandoff(project: PrdProject, prdDirty: boolean, root: Document, dirtyModuleId: string | null = null): HandoffCheck[] {
+  return [...inspectArtifact(project, root, prdDirty, dirtyModuleId), inspectPins(root, project)];
 }
 
 export function inspectFiles(files: HandoffFileCheck[]): HandoffCheck {

@@ -291,27 +291,33 @@ function mergeModuleOutput(raw: string, existing: ModuleSpec[] | undefined, warn
   }
   if (!existing?.length) return updated;
   const changes = new Map(updated.map(m => [m.id, m]));
+  const omitted: string[] = [];
+  const ignored: string[] = [];
   const merged = existing.map(previous => {
     const next = changes.get(previous.id);
     changes.delete(previous.id);
     if (!next) {
-      if (!patchIds) warnings.push(`${previous.id} 未返回，已保留原说明，请核对原型`);
+      if (!patchIds) omitted.push(previous.id);
       return previous;
     }
     if (patchIds?.length && !patchIds.includes(previous.id)) {
       if (Object.keys(exampleModule).some(key => next[key as keyof ModuleSpec] !== previous[key as keyof ModuleSpec])) {
-        warnings.push(`已忽略范围外的 ${previous.id} 模块改写`);
+        ignored.push(previous.id);
       }
       return previous;
     }
     return next;
   });
+  if (omitted.length) warnings.push(`${omitted.join('、')} 未返回，已保留原说明，请核对原型`);
+  if (ignored.length) warnings.push(`已忽略范围外的 ${ignored.join('、')} 模块改写`);
   return [...merged, ...changes.values()];
 }
 
 function validatePrototype(html: string) {
-  if (!/<html\b[^>]*>\s*\S[\s\S]*<\/html\s*>/i.test(html) ||
-      (/<body\b[^>]*>\s*<\/body>/i.test(html) && !/<script\b/i.test(html))) {
+  const document = html.match(/<html\b[^>]*>([\s\S]*)<\/html\s*>/i)?.[1] ?? '';
+  const content = document.replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/i, '').replace(/<!--[\s\S]*?-->/g, '');
+  const body = /<body\b/i.test(content) ? content.match(/<body\b[^>]*>([\s\S]*)<\/body\s*>/i)?.[1] : content;
+  if (body === undefined || (!body.trim() && !inlineScripts(document).some(([, , source]) => source.trim()))) {
     throw new Error('原型页面为空或 HTML 未闭合，请重新生成完整页面。');
   }
   // 只编译经典脚本，不在服务端执行模型生成的代码。模块和 JSON 由浏览器处理。
@@ -707,6 +713,7 @@ question 用简短中文说明差异，并向产品负责人提出具体问题�
 
 export async function auditMissingModulesWithLlm(input: {
   projectName: string;
+  currentPrdMarkdown?: string;
   currentPrototypeHtml: string;
   existingModules: ModuleSpec[];
   missingDomModules: DetectedDomModule[];
@@ -719,49 +726,43 @@ export async function auditMissingModulesWithLlm(input: {
     return { modules: [] };
   }
 
-  const maxNum = input.existingModules.reduce((acc, m) => {
-    const match = m.id.match(/(\d+)$/);
-    return match ? Math.max(acc, Number(match[1])) : acc;
-  }, input.existingModules.length);
-
-  const missingListText = input.missingDomModules
-    .map(
-      (m, idx) =>
-        `- 漏检模块 ${idx + 1}：建议 id="M${maxNum + idx + 1}"，名称="${m.label}"，分类="${m.category}"，选择器=\`${m.selector}\`${m.isHidden ? '（当前处于隐藏态：弹窗/抽屉或未激活 Tab）' : ''}`
-    )
-    .join('\n');
-
-  const systemPrompt = `你是一位严谨的产品架构师。请根据提供的原型 HTML 源码，为遗漏的界面模块补全结构化 PRD 模块说明，只输出 <MODULES_JSON>...</MODULES_JSON> 标签包裹的 JSON 数组，不要输出多余文本。`;
-  const userPrompt = `项目名称：${input.projectName}
-请严格为以下 ${input.missingDomModules.length} 个未编写 PRD 说明的模块补齐说明（保留它们的 selector 和建议 id）：
-${missingListText}
-
-JSON 对象字段要求：id, name, category ("main"|"tab"|"overlay"), selector, summary, interactions, permissionsAndStates, dataAndApis。
-
-【当前原型 HTML】
-${input.currentPrototypeHtml}`;
-
-  const callRes = await callModelRaw(input.llmConfig, systemPrompt, userPrompt, 4096);
-  const parsed = parseModulesJson(callRes.text);
-  if (parsed && parsed.length > 0) {
-    return { modules: parsed, tokenUsage: callRes.usage };
-  }
-
-  // 若模型未包 <MODULES_JSON> 标签，直接尝试解析裸 JSON 数组
-  try {
-    const cleaned = stripCodeFence(callRes.text);
-    const arrMatch = cleaned.match(/\[[\s\S]*\]/);
-    if (arrMatch) {
-      const wrapped = `<MODULES_JSON>${arrMatch[0]}</MODULES_JSON>`;
-      const fallback = parseModulesJson(wrapped);
-      if (fallback && fallback.length > 0) {
-        return { modules: fallback, tokenUsage: callRes.usage };
-      }
+  const ids = new Set(input.existingModules.map(m => m.id));
+  const selectors = new Set(input.existingModules.map(m => m.selector));
+  for (const { prdModuleId: id, selector } of input.missingDomModules) {
+    if ((id && ids.has(id)) || !selector || selectors.has(selector)) {
+      throw new Error('原型模块编号或选择器重复、缺失，请重新扫描后核对。');
     }
-  } catch {
-    // 忽略并抛出统一提示
+    if (id) ids.add(id);
+    selectors.add(selector);
   }
-  throw new Error('未能从模型响应中解析出模块说明 JSON，请重试。');
+  let next = input.existingModules.length + 1;
+  const targets = input.missingDomModules.map(({ prdModuleId, label, category, selector, isHidden }) => {
+    while (ids.has(`M${next}`)) next++;
+    const id = prdModuleId || `M${next++}`;
+    return { id, label, category, selector, isHidden };
+  });
+
+  const systemPrompt = `你是一位严谨的产品架构师。按指定模块清单逐一补充结构化说明，保留 id 和 selector。基于 PRD 和实际原型核对业务规则，未知的权限、数值和接口注明待确认。仅按此格式输出：<MODULES_JSON>${JSON.stringify([exampleModule])}</MODULES_JSON>`;
+  const userPrompt = [
+    `项目名称：${input.projectName}`,
+    `待补齐模块清单：${JSON.stringify(targets)}`,
+    input.currentPrdMarkdown && `【当前 PRD 文档】\n${input.currentPrdMarkdown}`,
+    `【当前原型 HTML】\n${input.currentPrototypeHtml}`,
+  ].filter(Boolean).join('\n\n');
+  const callRes = await callModelRaw(input.llmConfig, systemPrompt, userPrompt, 4096);
+  const raw = callRes.text;
+  const parsed = /<MODULES_JSON>/i.test(raw) ? parseModulesJson(raw)
+    : parseModulesJson(`<MODULES_JSON>${stripCodeFence(raw).match(/\[[\s\S]*\]/)?.[0] ?? ''}</MODULES_JSON>`);
+  const byId = new Map(parsed?.map(m => [m.id, m]));
+  const modules = targets.map(({ id, category, selector }) => {
+    const generated = byId.get(id);
+    if (byId.size !== targets.length || !generated || !generated.summary || !generated.interactions ||
+        !generated.permissionsAndStates || !generated.dataAndApis) {
+      throw new Error('模型返回的模块说明不完整或编号不一致，未写入项目，请重新补齐。');
+    }
+    return { ...generated, category, selector };
+  });
+  return { modules, tokenUsage: callRes.usage };
 }
 
 export async function testLlmConnection(config: LlmConfig): Promise<{ ok: boolean; reply: string }> {

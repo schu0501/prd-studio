@@ -81,6 +81,14 @@ Configure in the bottom-left **Model API Settings** panel (supports one-click co
 
 ---
 
+## Generating and checking a candidate
+
+Initial generation and full redraws use one model call by default. Optional planning adds a second call and can incur additional charges. Review the plan, PRD, module changes, and prototype before accepting. Only checked pins are marked as applied.
+
+Run interaction checks on the candidate or from the export tab. The workbench runs declared scenarios in separate sandboxed frames and checks page overflow and script errors locally. A web prototype runs at 1280 and 390 pixels. Mobile and desktop targets use their respective widths. The [scenario format and example](./README_CN.md#为原型补充验收用例) use a JSON script inside the existing HTML file. Older projects without scenarios keep working and need manual interaction checks.
+
+After a failed candidate check, you can request a targeted repair. This sends the project name, candidate HTML and failures to the configured model for one additional call. A successful repair reruns the checks and clears previous pin selections. The project stays unchanged until acceptance. Run checks on the saved export page before copying instructions to include the latest results.
+
 ## Before handing off to an agent
 
 Open the Agent export tab to check the saved project locally without an API key.

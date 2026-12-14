@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { inspectArtifact } from '../utils/handoff';
+import { withProjectVersion } from '../utils/prdExport';
 import type { GenerationCandidate, PrdProject } from '../types';
 import { ensureLocalTailwindAndBaseCss } from '../utils/iframeBridge';
 import { PrototypeChecks, usePrototypeChecks } from './PrototypeChecks';
@@ -21,6 +23,22 @@ export function GenerationReview({ project, candidate, onRepair, onAccept, onDis
   const [error, setError] = useState('');
   const { snapshot, patchWarning, targetIds } = candidate;
   const audit = usePrototypeChecks(snapshot, candidate.targetPlatform, project.prototypeHtml, candidate.repaired);
+  const structure = useMemo(() => {
+    const root = new DOMParser().parseFromString(snapshot.prototypeHtml, 'text/html');
+    const checks = inspectArtifact(snapshot, root);
+    const before = new Map(project.modules?.map(m => [m.id, m]));
+    const changed = snapshot.modules?.filter(m => {
+      const old = before.get(m.id);
+      return !old || (Object.keys(m) as (keyof typeof m)[]).some(key => old[key] !== m[key]);
+    }).map(m => m.id) ?? [];
+    const summary = [
+      project.prdMarkdown === snapshot.prdMarkdown ? 'PRD 沿用' :
+        withProjectVersion(project.prdMarkdown, snapshot.version) === snapshot.prdMarkdown ? 'PRD 仅更新版本号' : 'PRD 有改动',
+      changed.length ? `变更模块 ${changed.join('、')}` : snapshot.modules?.length ? '模块说明沿用' : '暂无模块说明',
+      checks.find(c => c.title === '原型覆盖')?.summary,
+    ].join(' · ');
+    return { summary, issues: checks.flatMap(c => c.issues) };
+  }, [project, snapshot]);
   const targets = project.annotations.filter((item) => targetIds.includes(item.id));
   const usage = snapshot.tokenUsage;
   useEffect(() => {
@@ -78,6 +96,17 @@ export function GenerationReview({ project, candidate, onRepair, onAccept, onDis
           </select>
         </header>
         <p className="max-h-16 shrink-0 overflow-auto whitespace-pre-wrap text-slate-300">{snapshot.summary}</p>
+        <div className="shrink-0 text-xs leading-5 text-slate-400">
+          <p className="wrap-anywhere">{structure.summary}</p>
+          {structure.issues.length > 0 && (
+            <details className="text-amber-200">
+              <summary className="cursor-pointer">候选静态检查 · {structure.issues.length} 处待核对</summary>
+              <ul className="max-h-24 overflow-auto wrap-anywhere">
+                {structure.issues.map((issue, i) => <li key={i}>{issue}</li>)}
+              </ul>
+            </details>
+          )}
+        </div>
         {candidate.plan && (
           <details className="shrink-0 rounded-lg bg-slate-950 px-3 py-2 text-xs text-slate-300">
             <summary className="cursor-pointer text-indigo-300">查看生成前的规划草案 · 仅供核对</summary>
@@ -129,14 +158,15 @@ export function GenerationReview({ project, candidate, onRepair, onAccept, onDis
         )}
       </div>
       <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-700 p-3 md:gap-3 md:px-4">
-          {error && <p role="alert" className="w-full text-rose-300">{error}</p>}
-          <span className="mr-auto w-full text-xs text-slate-400 md:w-auto">
-            {usage && <>本次消耗 {usage.totalTokens} Token · </>}{snapshot.contextSliced && '模块切片 · '}放弃不会退还模型用量
-          </span>
-          <button disabled={saving} className="rounded-lg border border-slate-600 px-4 py-2 hover:bg-slate-800" onClick={onDiscard}>放弃修改</button>
-          <button disabled={saving || !!repairing || audit.running} className="rounded-lg bg-indigo-600 px-4 py-2 font-semibold hover:bg-indigo-500 disabled:opacity-50" onClick={accept}>
-            {saving ? '保存中…' : '接受并保存 v' + snapshot.version}
-          </button>
+        {error && <p role="alert" className="w-full text-rose-300">{error}</p>}
+        <span className="mr-auto w-full text-xs text-slate-400 md:w-auto">
+          {!!audit.failures.length && <span className="text-amber-300">交互验收发现问题 · </span>}
+          {usage && <>本次消耗 {usage.totalTokens} Token · </>}{snapshot.contextSliced && '模块切片 · '}放弃不会退还模型用量
+        </span>
+        <button disabled={saving} className="rounded-lg border border-slate-600 px-4 py-2 hover:bg-slate-800" onClick={onDiscard}>放弃修改</button>
+        <button disabled={saving || !!repairing || audit.running} className="rounded-lg bg-indigo-600 px-4 py-2 font-semibold hover:bg-indigo-500 disabled:opacity-50" onClick={accept}>
+          {saving ? '保存中…' : '接受并保存 v' + snapshot.version}
+        </button>
       </footer>
     </dialog>
   );

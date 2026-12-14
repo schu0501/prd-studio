@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { generateWithLlm, parseLlmOutput, type GenerateWithLlmInput } from '../server/llmClient.ts';
+import { auditMissingModulesWithLlm, generateWithLlm, parseLlmOutput, type GenerateWithLlmInput } from '../server/llmClient.ts';
 import { createSampleProject } from '../server/sampleProject.ts';
 import { buildFullPrdMarkdown } from '../src/utils/prdExport.ts';
 import { parseCases } from '../src/utils/prototypeCases.ts';
@@ -63,7 +63,11 @@ test('遗漏、重复或无效的模块说明不覆盖原文，关闭同步时�
 });
 
 test('拒绝空页面、截断页面和语法错误的普通脚本，不执行原型代码', () => {
-  for (const html of ['<html><body>截断', '<html></html>', '<html><body> <script>const a = ;</script> </body></html>']) {
+  for (const html of [
+    '<html><body>截断', '<html></html>', '<html><body>缺少闭合标签</html>',
+    '<html><head><script src="style.js"></script></head><body><!-- 空白 --></body></html>',
+    '<html><body> <script>const a = ;</script> </body></html>',
+  ]) {
     assert.throws(() => parseLlmOutput('<PROTOTYPE_HTML>' + html + '</PROTOTYPE_HTML>', '', 'generate'));
   }
   assert.doesNotThrow(() => parseLlmOutput(page.replace('页面', '页面<script>throw Error("不应执行")</script>'), '', 'generate'));
@@ -72,7 +76,9 @@ test('拒绝空页面、截断页面和语法错误的普通脚本，不执行�
 test('长脚本和分段脚本中保留相关处理逻辑', async t => {
   const calls = mockModel(t, patch, patch);
   for (const beforeEnd of [' '.repeat(11000) + '</script>', '</script><script>let other = 1</script>']) {
-    await generateWithLlm({ ...input, currentPrototypeHtml: sample.prototypeHtml.replace('</script>\n</body>', beforeEnd + '\n</body>') });
+    const currentPrototypeHtml = sample.prototypeHtml.replace('updateKpis();\n  </script>', 'updateKpis();\n  ' + beforeEnd);
+    assert.notEqual(currentPrototypeHtml, sample.prototypeHtml);
+    await generateWithLlm({ ...input, currentPrototypeHtml });
   }
   for (const { prompt } of calls) assert.ok(prompt.includes('target.cap = Math.round(val)'));
 });
@@ -131,4 +137,23 @@ test('交互验收只接受有限的声明式操作，拒绝空步骤、重复�
     [...Array(12).fill(['click', 'button']), ['visible', '#notice']],
   ]) assert.throws(() => parseCases(JSON.stringify([{ ...item, steps: invalid }])));
   assert.deepEqual(parseCases(JSON.stringify([item])), [item]);
+});
+
+test('补齐模块沿用原型编号和选择器，拒绝部分结果及新旧编号冲突', async t => {
+  const region = { key: 'M8', selector: '#edit-modal', prdModuleId: 'M8', tagName: 'div', label: '限额', category: 'overlay' as const, isHidden: true };
+  const request = {
+    projectName: sample.name, currentPrototypeHtml: sample.prototypeHtml, currentPrdMarkdown: '校验每次调整的理由',
+    existingModules: [modules[0]], llmConfig: input.llmConfig,
+    missingDomModules: [region, { ...region, key: '#panel', selector: '#panel', prdModuleId: undefined }],
+  };
+  const generated = [{ ...modules[1], id: 'M2' }, { ...modules[1], id: 'M8' }];
+  const calls = mockModel(t, JSON.stringify(generated), JSON.stringify(generated.slice(1)), JSON.stringify(modules.slice(0, 2)));
+  const result = await auditMissingModulesWithLlm(request);
+  assert.ok(calls[0].prompt.includes(request.currentPrdMarkdown));
+  assert.ok(calls[0].prompt.includes('M8'));
+  assert.deepEqual(result.modules.map(m => [m.id, m.selector, m.category]), [['M8', '#edit-modal', 'overlay'], ['M2', '#panel', 'overlay']]);
+  await assert.rejects(auditMissingModulesWithLlm(request), /编号|不完整/);
+  await assert.rejects(auditMissingModulesWithLlm(request), /编号|不完整/);
+  await assert.rejects(auditMissingModulesWithLlm({ ...request, missingDomModules: [region, region] }), /重复/);
+  assert.equal(calls.length, 3);
 });

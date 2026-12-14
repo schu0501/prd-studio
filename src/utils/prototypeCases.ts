@@ -47,6 +47,8 @@ export function readCases(html: string, prd: string, previous?: string) {
     for (const item of cases) {
       if (!ids.has(item.id)) issues.push(`${item.id} 未关联 PRD 验收标准`);
     }
+    const manual = [...ids].filter(id => !cases.some(item => item.id === id));
+    if (manual.length) issues.push(`PRD 另有 ${manual.length} 项待人工验收 · ${manual.slice(0, 6).join('、')}${manual.length > 6 ? '…' : ''}`);
     if (previous) {
       for (const prior of read(previous)) {
         const next = cases.find(c => c.id === prior.id);

@@ -322,6 +322,7 @@ function attachPrdStudioMiddlewares(middlewares: Connect.Server): void {
             const project = await readProjectFromDisk(body.projectId);
             const auditResult = await auditMissingModulesWithLlm({
               projectName: project.name,
+              currentPrdMarkdown: project.prdMarkdown,
               currentPrototypeHtml: project.prototypeHtml,
               existingModules: project.modules ?? [],
               missingDomModules: body.missingDomModules,
