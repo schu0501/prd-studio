@@ -1,6 +1,6 @@
 {
   "name": "prd-studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local-first visual PRD & interactive prototype studio: pin-to-patch UI edits, module-sliced HTML context to save tokens, and one-click handoff to Coding Agents.",
   "license": "MIT",
   "type": "module",
