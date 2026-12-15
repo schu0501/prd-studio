@@ -4,8 +4,8 @@
 
 [English README](./README.md) · [30 秒快速体验](#30-秒快速启动) · [核心痛点对比](#为什么做-prd-studio) · [工程亮点](#核心工程亮点)
 
-![PRD Studio — 交互原型画布与元素打图钉标注](./docs/screenshots/workspace-pin-annotations.png)
-*内置 **AgentOps Gateway** 示例：在清爽可交互画布上直接点击元素落编号图钉，右侧管理待处理批注并按模块切片局部重绘。*
+![PRD Studio — 23 秒全流程实操演示：画布打图钉、分模块 PRD 联动与隔离自动交互验收](./docs/screenshots/demo.gif)
+*23 秒实机演示（基于内置 **AgentOps Gateway** 示例）：开启标注点击预算卡落下 `#3` 图钉并自动绑定 `M2` 模块 → 切换分模块 PRD（`M1`–`M5`）联动 → 一键运行隔离交互验收（`4/4 条用例通过`）并导出研发交接指令。*
 
 ---
 

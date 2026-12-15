@@ -6,8 +6,8 @@ Turn a one-line idea into an interactive HTML prototype and structured `PRD.md`,
 
 [简体中文文档](./README_CN.md) · [Quick Start](#quick-start-30-seconds) · [Why PRD Studio](#why-prd-studio) · [Architecture](#how-it-works)
 
-![PRD Studio — Interactive Prototype Canvas & Pin-to-Patch Annotations](./docs/screenshots/workspace-pin-annotations.png)
-*Canvas pin-to-patch workflow on the built-in **AgentOps Gateway** demo: drop numbered pins directly onto UI elements and regenerate only the affected modules.*
+![PRD Studio — 23s End-to-End Demo: Canvas Pinning, Module-Split PRD & Auto Interactive Checks](./docs/screenshots/demo.gif)
+*23-second walkthrough on the built-in **AgentOps Gateway** demo: drop a `#3` pin directly on a UI element, inspect module-linked PRD specs (`M1`–`M5`), run 4 isolated interactive test cases (`4/4 passed`), and export an agent-ready handoff package.*
 
 ---
 
